@@ -731,9 +731,7 @@ enum CommandBarCatalog {
                 keywords: "wifi wi-fi",
                 icon: .symbol(wifiOn ? "wifi.slash" : "wifi"),
                 isActive: wifiOn,
-                run: { _ in
-                    if !CommandBarExtras.setWiFiPower(!wifiOn) { NSSound.beep() }
-                }))
+                run: { _ in CommandBarExtras.setWiFiPower(!wifiOn) }))
         }
 
         // The folders every Mac has. A fixed set of destinations, never a
@@ -1050,7 +1048,7 @@ enum CommandBarCatalog {
                                     bar: CommandBarFeatureStrings) -> [CommandBarEntry] {
         var entries: [CommandBarEntry] = []
 
-        if let battery = SystemInfo.batterySnapshot() {
+        if let battery = cachedBattery {
             let value = "\(battery.percent)%"
             let detail = battery.isCharging
                 ? bar.answerBatteryCharging
@@ -1066,7 +1064,7 @@ enum CommandBarCatalog {
         }
 
         if AppFeature.monitorMemory.isAvailable,
-           let memory = SystemInfo.memoryUsage(), memory.total > 0 {
+           let memory = cachedMemory, memory.total > 0 {
             let metric = Defaults.sanitizedMonitorMemoryMetric(
                 UserDefaults.standard.string(forKey: DefaultsKey.monitorMemoryMetric) ?? "")
             let selected = MetricFormat.selectedMemory(used: memory.used,
@@ -1103,26 +1101,38 @@ enum CommandBarCatalog {
         return entries
     }
 
+    private static let answerLongDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .full
+        formatter.timeStyle = .none
+        return formatter
+    }()
+
+    private static let answerShortDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .short
+        formatter.timeStyle = .none
+        return formatter
+    }()
+
+    private static let answerTimeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .none
+        formatter.timeStyle = .medium
+        return formatter
+    }()
+
     /// Today's date and the time right now, written the way this Mac writes
     /// them, ready to be copied.
     private static func dateAnswerEntries(bar: CommandBarFeatureStrings) -> [CommandBarEntry] {
         let now = Date()
-        let longDate = DateFormatter()
-        longDate.dateStyle = .full
-        longDate.timeStyle = .none
-        let shortDate = DateFormatter()
-        shortDate.dateStyle = .short
-        shortDate.timeStyle = .none
-        let timeFormatter = DateFormatter()
-        timeFormatter.dateStyle = .none
-        timeFormatter.timeStyle = .medium
-        let dateText = shortDate.string(from: now)
-        let timeText = timeFormatter.string(from: now)
+        let dateText = answerShortDateFormatter.string(from: now)
+        let timeText = answerTimeFormatter.string(from: now)
         return [
             CommandBarEntry(
                 id: "answer.date",
                 title: bar.answerDateLabel,
-                subtitle: longDate.string(from: now),
+                subtitle: answerLongDateFormatter.string(from: now),
                 icon: .symbol("calendar"),
                 answerValue: dateText,
                 countsUsage: false,
@@ -1141,6 +1151,12 @@ enum CommandBarCatalog {
     /// Filled in by the service from a background pass; nil until the first
     /// one lands, which simply means the row is not offered yet.
     static var cachedBootVolumeSpace: (free: UInt64, total: UInt64)?
+
+    /// The battery and the memory pressure are read the same way and for the
+    /// same reason: both cross into the kernel (IOKit power sources, the mach
+    /// VM statistics), and the bar opens on a keystroke.
+    static var cachedBattery: BatteryInfo?
+    static var cachedMemory: (used: UInt64, appUsed: UInt64, total: UInt64, swapUsed: UInt64?)?
 
     static func readBootVolumeSpace() -> (free: UInt64, total: UInt64)? {
         let url = URL(fileURLWithPath: "/")
@@ -1481,7 +1497,7 @@ enum CommandBarCatalog {
             captureEnabled: UserDefaults.standard.bool(forKey: DefaultsKey.clipboardHistoryEnabled),
             hasSavedItems: !history.entries.isEmpty) else { return [] }
         let imageLabel = FeatureStrings.clipboard(L10n.shared.language).imageEntryLabel
-        return history.filteredEntries(matching: query)
+        return history.filteredEntries(matching: query, surface: .commandBar)
             .prefix(limit)
             .map { clipboardRow($0, imageLabel: imageLabel, bar: bar, paste: paste) }
     }

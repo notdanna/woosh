@@ -27,7 +27,13 @@ final class ClipboardHistoryService: ObservableObject {
     static let quickPanelPreviewSize = NSSize(width: 840, height: quickPanelCompactSize.height)
 
     @Published private(set) var entries: [ClipboardHistoryEntry] = [] {
-        didSet { entriesStamp &+= 1 }
+        didSet {
+            entriesStamp &+= 1
+            searchCache.prune(keeping: entries)
+            filterCache.removeAll()
+            for work in deferredSearchWork.values { work.cancel() }
+            deferredSearchWork.removeAll()
+        }
     }
     @Published private(set) var isRunning = false
     @Published private(set) var shortcutRegistrationFailed = false
@@ -203,15 +209,19 @@ final class ClipboardHistoryService: ObservableObject {
     }
 
     private func touch(_ entryIDs: [UUID]) {
+        // One assignment for the whole batch: each element write fires the
+        // entries observer, which a large selection copy must not pay per item.
+        var updated = entries
         var didUpdate = false
         let now = Date()
         for entryID in entryIDs {
-            if let index = entries.firstIndex(where: { $0.id == entryID }) {
-                entries[index].copiedAt = now
+            if let index = updated.firstIndex(where: { $0.id == entryID }) {
+                updated[index].copiedAt = now
                 didUpdate = true
             }
         }
         if didUpdate {
+            entries = updated
             save()
         }
     }
@@ -364,28 +374,84 @@ final class ClipboardHistoryService: ObservableObject {
     /// Bumped by the `entries` didSet; lets the search cache below notice any
     /// mutation without every mutating site having to remember it.
     private var entriesStamp = 0
-    private var filterCache: (query: String, stamp: Int, imageLabel: String,
-                              result: [ClipboardHistoryEntry])?
+    private var filterCache: [ClipboardHistorySearchSurface: ClipboardHistorySearchResults] = [:]
+    private var searchCache = ClipboardHistorySearchCache()
+    private var deferredSearchWork: [ClipboardHistorySearchSurface: Task<Void, Never>] = [:]
 
-    func filteredEntries(matching query: String) -> [ClipboardHistoryEntry] {
+    func cancelSearch(on surface: ClipboardHistorySearchSurface) {
+        deferredSearchWork.removeValue(forKey: surface)?.cancel()
+        filterCache[surface] = nil
+    }
+
+    func filteredEntries(matching query: String,
+                         surface: ClipboardHistorySearchSurface = .quick,
+                         onDeferredResults: (() -> Void)? = nil) -> [ClipboardHistoryEntry] {
         // One ranking pass over a large history of long texts costs real
         // time, and SwiftUI asks for the filtered list many times per
         // render. The last result is reused until the query, the language
         // or the history itself changes.
         let imageLabel = FeatureStrings.clipboard(L10n.shared.language).imageEntryLabel
-        if let cache = filterCache, cache.query == query,
+        if let cache = filterCache[surface], cache.query == query,
            cache.stamp == entriesStamp, cache.imageLabel == imageLabel {
             return cache.result
         }
-        let candidates = entries.enumerated().map { index, entry in
-            ClipboardHistorySearchCandidate(index: index,
-                                            text: entry.searchableText(imageLabel: imageLabel),
-                                            isPinned: entry.isPinned)
+        deferredSearchWork.removeValue(forKey: surface)?.cancel()
+        guard !entries.isEmpty else {
+            searchCache.clear()
+            filterCache[surface] = (query, entriesStamp, imageLabel, [])
+            return []
         }
-        let result = ClipboardHistorySearch.rankedIndexes(candidates: candidates, matching: query)
-            .map { entries[$0] }
-        filterCache = (query, entriesStamp, imageLabel, result)
+        let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmedQuery.isEmpty {
+            filterCache[surface] = (query, entriesStamp, imageLabel, entries)
+            return entries
+        }
+        let candidates = searchCache.candidates(for: entries,
+                                                stamp: entriesStamp,
+                                                imageLabel: imageLabel)
+        let ranked = ClipboardHistorySearch.rankedIndexes(candidates: candidates, matching: query)
+        let result = ranked.compactMap { entries.indices.contains($0) ? entries[$0] : nil }
+        filterCache[surface] = (query, entriesStamp, imageLabel, result)
+        scheduleDeferredSearch(candidates: candidates,
+                               indexedRanking: ranked,
+                               query: query,
+                               imageLabel: imageLabel,
+                               stamp: entriesStamp,
+                               surface: surface,
+                               onDeferredResults: onDeferredResults)
         return result
+    }
+
+    /// Scores complete documents off-main so suffix-only and already visible
+    /// matches both settle in the same order as a full-text search.
+    private func scheduleDeferredSearch(candidates: [ClipboardHistorySearchCandidate],
+                                        indexedRanking: [Int],
+                                        query: String,
+                                        imageLabel: String,
+                                        stamp: Int,
+                                        surface: ClipboardHistorySearchSurface,
+                                        onDeferredResults: (() -> Void)?) {
+        guard candidates.contains(where: \.isIndexTruncated) else { return }
+        let snapshot = entries
+        deferredSearchWork[surface] = Task.detached(priority: .utility) { [weak self] in
+            do { try await Task.sleep(nanoseconds: 150_000_000) } catch { return }
+            let complete = ClipboardHistorySearch.rankedIndexes(
+                candidates: candidates,
+                matching: query,
+                completeText: { snapshot[$0].searchableText(imageLabel: imageLabel) },
+                isCancelled: { Task.isCancelled })
+            guard !Task.isCancelled else { return }
+            await MainActor.run { [weak self] in
+                guard let self, !Task.isCancelled, self.entriesStamp == stamp,
+                      let cache = self.filterCache[surface], cache.query == query, cache.imageLabel == imageLabel
+                else { return }
+                self.deferredSearchWork[surface] = nil
+                guard complete != indexedRanking else { return }
+                self.filterCache[surface] = (query, stamp, imageLabel, complete.map { self.entries[$0] })
+                self.objectWillChange.send()
+                onDeferredResults?()
+            }
+        }
     }
 
     func copyQuickEntry(at index: Int) {
@@ -1012,6 +1078,7 @@ final class ClipboardHistoryService: ObservableObject {
     }
 
     func hideHistoryWindow() {
+        cancelSearch(on: .quick)
         removeKeyMonitor()
         removeDismissMonitors()
         panel?.orderOut(nil)
@@ -1311,13 +1378,15 @@ final class ClipboardHistoryService: ObservableObject {
 /// (UserDefaults would balloon with base64), named by UUID and swept against
 /// the live entry list after every save.
 enum ClipboardImageStore {
-    /// Explicit limits: NSCache only sheds under system memory pressure, so
-    /// without them a history full of screenshots quietly holds every decoded
-    /// thumbnail at once.
-    private static let thumbnails: NSCache<NSString, NSImage> = {
-        let cache = NSCache<NSString, NSImage>()
-        cache.countLimit = 120
-        cache.totalCostLimit = 48 * 1024 * 1024
+    /// Decoded thumbnails retained between panel uses. Visible rows retain
+    /// their own images; an evicted preview is decoded again from disk when
+    /// needed. The cache itself enforces the budget: 32 MiB and at most 120
+    /// entries, least recently used first, and gives half of it back on memory
+    /// pressure.
+    private static let thumbnails: ThumbnailCache<String, NSImage> = {
+        let cache = ThumbnailCache<String, NSImage>(byteBudget: 32 * 1024 * 1024,
+                                                    countLimit: 120)
+        cache.monitorMemoryPressure()
         return cache
     }()
 
@@ -1349,25 +1418,53 @@ enum ClipboardImageStore {
     }
 
     /// Downsampled preview for list rows, cached; loading full PNGs per row
-    /// would drag the quick window.
+    /// would drag the quick window. The decode itself lives in `Downsampler`.
     static func thumbnail(named name: String) -> NSImage? {
-        if let cached = thumbnails.object(forKey: name as NSString) {
-            return cached
+        thumbnail(for: .stored(name: name))
+    }
+
+    /// Where a list thumbnail comes from; also its identity for a row that
+    /// holds a decoded image across cache evictions.
+    enum ThumbnailSource: Hashable {
+        case stored(name: String)
+    }
+
+    static func cachedThumbnail(_ source: ThumbnailSource) -> NSImage? {
+        thumbnails.value(for: key(for: source))
+    }
+
+    /// The same downsample as the synchronous lookups, off the main thread.
+    /// History rows can exceed the cache budget; decoding while drawing would
+    /// redo work on every search keystroke and freeze the field. A row that is
+    /// filtered out or scrolled away before its turn cancels its decode.
+    static func loadThumbnail(_ source: ThumbnailSource) async -> NSImage? {
+        await thumbnails.value(for: key(for: source)) {
+            guard let decoded = decodeThumbnail(source) else { return nil }
+            return (value: decoded.image, cost: decoded.cost)
         }
-        guard let directory else { return nil }
-        let url = directory.appendingPathComponent(name)
-        let options = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: 480,
-        ] as CFDictionary
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options)
-        else { return nil }
-        let image = NSImage(cgImage: cgImage, size: .zero)
-        thumbnails.setObject(image, forKey: name as NSString,
-                             cost: cgImage.bytesPerRow * cgImage.height)
-        return image
+    }
+
+    private static func key(for source: ThumbnailSource) -> String {
+        switch source {
+        case .stored(let name):
+            return "stored:\(name)"
+        }
+    }
+
+    private static func decodeThumbnail(_ source: ThumbnailSource) -> Downsampler.Thumbnail? {
+        switch source {
+        case .stored(let name):
+            guard let directory else { return nil }
+            return Downsampler.thumbnail(at: directory.appendingPathComponent(name), maxPixelSize: 480)
+        }
+    }
+
+    private static func thumbnail(for source: ThumbnailSource) -> NSImage? {
+        let key = key(for: source)
+        if let cached = thumbnails.value(for: key) { return cached }
+        guard let decoded = decodeThumbnail(source) else { return nil }
+        thumbnails.insert(decoded.image, cost: decoded.cost, for: key)
+        return decoded.image
     }
 
     static func cleanup(keeping names: Set<String>) {
@@ -1377,7 +1474,7 @@ enum ClipboardImageStore {
         else { return }
         for file in files where !names.contains(file.lastPathComponent) {
             try? FileManager.default.removeItem(at: file)
-            thumbnails.removeObject(forKey: file.lastPathComponent as NSString)
+            thumbnails.removeValue(for: key(for: .stored(name: file.lastPathComponent)))
         }
     }
 }

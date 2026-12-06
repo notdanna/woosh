@@ -117,6 +117,9 @@ struct WindowLayoutSettings: View {
                             .foregroundStyle(.secondary)
                     }
                     Toggle(text.gestureRaiseWindow, isOn: $gestureRaiseWindow)
+                        .onChange(of: gestureRaiseWindow) { _, _ in
+                            WindowLayoutService.shared.syncWithPreferences()
+                        }
                 }
             }
 

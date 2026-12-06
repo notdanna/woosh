@@ -143,7 +143,7 @@ final class SystemMonitor: ObservableObject {
     private var powerSampler: PowerSampler?
 
     // Running state
-    private var previousCPUTicks: (busy: UInt64, total: UInt64)?
+    private var previousCPUTicks: (busy: UInt64, total: UInt64, time: TimeInterval)?
     private var tickCount = 0
     /// Timer cadence in base ticks (GCD of the needed strides); 1 = every tick.
     private var scheduledWakeTicks = 1
@@ -182,6 +182,7 @@ final class SystemMonitor: ObservableObject {
     private var powerHistory: MetricHistory
     private var batteryHistory: MetricHistory
     private var powerSourceRunLoopSource: CFRunLoopSource?
+    private var pendingRefreshForcing: Set<MonitorSamplingKind> = []
 
     private init() {
         cpuHistory = MetricHistory(capacity: historyCapacity)
@@ -216,9 +217,10 @@ final class SystemMonitor: ObservableObject {
             guard let context else { return }
             let monitor = Unmanaged<SystemMonitor>.fromOpaque(context).takeUnretainedValue()
             DispatchQueue.main.async {
-                guard monitor.shouldRun,
-                      monitor.currentPlan(defaults: .standard).needPower else { return }
-                monitor.refresh()
+                guard monitor.shouldRun else { return }
+                let plan = monitor.currentPlan(defaults: .standard)
+                guard plan.needPower else { return }
+                monitor.refresh(forcing: [plan.powerKind])
             }
         }, context)?.takeRetainedValue()
         if let powerSourceRunLoopSource {
@@ -399,14 +401,31 @@ final class SystemMonitor: ObservableObject {
         var needNetwork = false
         var needDisk = false
         var needPower = false
+        var needPowerDraw = false
         var needPeripheralBattery = false
         var needGPUUsage = false
+        var needGPUUsageMenuBar = false
         var needCPUTemperature = false
         var needGPUTemperature = false
         var needBatteryTemperature = false
+        var needChipTemperatureMenuBar = false
         var needFanSpeed = false
+        var needFanSpeedMenuBar = false
 
         var needSMC: Bool { needPower || needTemperature || needFanSpeed }
+
+        /// Power draw pinned to the menu bar keeps the chosen interval for
+        /// the menu bar; battery charge and time alone stay on the slow stride.
+        var powerKind: MonitorSamplingKind { needPowerDraw ? .powerDraw : .power }
+
+        /// GPU usage, chip temperatures and fan speed pinned to the menu bar
+        /// keep the chosen interval too; read only for alerts or the battery
+        /// temperature they stay on their slow background strides.
+        var gpuUsageKind: MonitorSamplingKind { needGPUUsageMenuBar ? .gpuUsageMenuBar : .gpuUsage }
+        var temperatureKind: MonitorSamplingKind {
+            needChipTemperatureMenuBar ? .temperatureMenuBar : .temperature
+        }
+        var fanSpeedKind: MonitorSamplingKind { needFanSpeedMenuBar ? .fanSpeedMenuBar : .fanSpeed }
 
         var needTemperature: Bool {
             needCPUTemperature || needGPUTemperature || needBatteryTemperature
@@ -460,9 +479,11 @@ final class SystemMonitor: ObservableObject {
             || (hasInternalBattery && defaults.bool(forKey: DefaultsKey.menuBarBattery))
             || (hasInternalBattery && defaults.bool(forKey: DefaultsKey.menuBarBatteryTime))
             || alertBattery
+        plan.needPowerDraw = defaults.bool(forKey: DefaultsKey.menuBarPower)
         plan.needPeripheralBattery = menuPanelNeeds.peripheralBattery
             || defaults.bool(forKey: DefaultsKey.menuBarPeripheralBattery)
         plan.needGPUUsage = panelGPU || defaults.bool(forKey: DefaultsKey.menuBarGPU)
+        plan.needGPUUsageMenuBar = defaults.bool(forKey: DefaultsKey.menuBarGPU)
         plan.needCPUTemperature = panelTemps || menuPanelNeeds.cpuTemperature ||
             defaults.bool(forKey: DefaultsKey.menuBarCPUTemperature) || alertCPUTemperature
         plan.needGPUTemperature = panelTemps || menuPanelNeeds.gpuTemperature ||
@@ -473,6 +494,7 @@ final class SystemMonitor: ObservableObject {
            Self.fanTelemetryAvailable {
             plan.needFanSpeed = fullMonitorVisible || menuPanelNeeds.fanSpeed
                 || defaults.bool(forKey: DefaultsKey.menuBarFanSpeed)
+            plan.needFanSpeedMenuBar = defaults.bool(forKey: DefaultsKey.menuBarFanSpeed)
         }
 
         // The hub gates whole metric families: an unavailable metric never
@@ -486,17 +508,27 @@ final class SystemMonitor: ObservableObject {
         }
         if !available(.monitorGPU) {
             plan.needGPUUsage = false
+            plan.needGPUUsageMenuBar = false
             plan.needGPUTemperature = false
         }
+        // A pinned chip temperature only counts while that chip's metric
+        // family is still available.
+        plan.needChipTemperatureMenuBar =
+            (available(.monitorCPU) && defaults.bool(forKey: DefaultsKey.menuBarCPUTemperature))
+            || (available(.monitorGPU) && defaults.bool(forKey: DefaultsKey.menuBarGPUTemperature))
         if !available(.monitorMemory) { plan.needMemory = false }
         if !available(.monitorNetwork) { plan.needNetwork = false }
         if !available(.monitorDisk) { plan.needDisk = false }
         if !available(.monitorPower) {
             plan.needPower = false
+            plan.needPowerDraw = false
             plan.needPeripheralBattery = false
             plan.needBatteryTemperature = false
         }
-        if !available(.fanControl) { plan.needFanSpeed = false }
+        if !available(.fanControl) {
+            plan.needFanSpeed = false
+            plan.needFanSpeedMenuBar = false
+        }
         return plan
     }
 
@@ -537,11 +569,11 @@ final class SystemMonitor: ObservableObject {
         if plan.needMemory { kinds.append(.memory) }
         if plan.needNetwork { kinds.append(.network) }
         if plan.needDisk { kinds.append(.disk) }
-        if plan.needPower { kinds.append(.power) }
+        if plan.needPower { kinds.append(plan.powerKind) }
         if plan.needPeripheralBattery { kinds.append(.peripheralBattery) }
-        if plan.needGPUUsage { kinds.append(.gpuUsage) }
-        if plan.needTemperature { kinds.append(.temperature) }
-        if plan.needFanSpeed { kinds.append(.fanSpeed) }
+        if plan.needGPUUsage { kinds.append(plan.gpuUsageKind) }
+        if plan.needTemperature { kinds.append(plan.temperatureKind) }
+        if plan.needFanSpeed { kinds.append(plan.fanSpeedKind) }
         return kinds
     }
 
@@ -563,9 +595,12 @@ final class SystemMonitor: ObservableObject {
 
     // MARK: - Refresh
 
-    private func refresh(suppressImmediateGPU: Bool = false) {
+    private func refresh(suppressImmediateGPU: Bool = false,
+                         forcing: Set<MonitorSamplingKind> = []) {
         if !Thread.isMainThread {
-            DispatchQueue.main.async { [weak self] in self?.refresh(suppressImmediateGPU: suppressImmediateGPU) }
+            DispatchQueue.main.async { [weak self] in
+                self?.refresh(suppressImmediateGPU: suppressImmediateGPU, forcing: forcing)
+            }
             return
         }
         let defaults = UserDefaults.standard
@@ -577,10 +612,13 @@ final class SystemMonitor: ObservableObject {
         if refreshInFlight {
             pendingRefresh = true
             pendingRefreshSuppressesGPU = pendingRefreshSuppressesGPU || suppressImmediateGPU
+            pendingRefreshForcing.formUnion(forcing)
             return
         }
         syncTimerCadence(plan: plan)
         refreshInFlight = true
+        let forcedKinds = forcing.union(pendingRefreshForcing)
+        pendingRefreshForcing.removeAll()
         let suppressGPUReadsUntil = self.suppressGPUReadsUntil
         let foregroundSampling = fullMonitorVisible || menuPanelNeeds.any
         let intervalSeconds = self.intervalSeconds
@@ -607,14 +645,15 @@ final class SystemMonitor: ObservableObject {
                 let sample = MonitorSamplingPolicy.shouldSample(kind,
                                                                 tick: tick,
                                                                 intervalSeconds: intervalSeconds,
-                                                                foreground: foregroundSampling)
+                                                                foreground: foregroundSampling,
+                                                                forced: forcedKinds)
                 if sample { sampledAnything = true }
                 return sample
             }
 
             if plan.needCPU {
                 if take(.cpu),
-                   let cpu = self.readCPUUsage() {
+                   let cpu = self.readCPUUsage(now: now) {
                     self.lastCPUUsage = cpu
                     self.lastCPUUsageReadAt = now
                     self.missedCPUUsageSamples = 0
@@ -676,7 +715,7 @@ final class SystemMonitor: ObservableObject {
             }
 
             if plan.needPower, let powerSampler = self.powerSampler {
-                if take(.power) {
+                if take(plan.powerKind) {
                     let power = powerSampler.sample()
                     self.lastPowerReading = power
                     next.power = power
@@ -699,7 +738,7 @@ final class SystemMonitor: ObservableObject {
             // become a visible one-sample GPU spike. A deferred refresh follows.
             if plan.needGPUUsage {
                 let suppressGPUForUI = suppressImmediateGPU || now < suppressGPUReadsUntil
-                let shouldSampleGPU = !suppressGPUForUI && take(.gpuUsage)
+                let shouldSampleGPU = !suppressGPUForUI && take(plan.gpuUsageKind)
                 if shouldSampleGPU {
                     if let rawGPU = Self.readGPUUsage() {
                         self.lastGPUUsage = MetricFormat.stabilizedGPUUsage(previous: self.lastGPUUsage,
@@ -718,12 +757,12 @@ final class SystemMonitor: ObservableObject {
             // is useless on the slow background cadence (15 s): one bad SMC
             // read would land past the window and blank the metric.
             let temperatureGap = TimeInterval(MonitorSamplingPolicy.sampleStride(
-                for: .temperature,
+                for: plan.temperatureKind,
                 intervalSeconds: intervalSeconds,
                 foreground: foregroundSampling) * intervalSeconds)
             let temperatureBridge = max(12, temperatureGap * 2.2)
             if plan.needCPUTemperature {
-                if take(.temperature) {
+                if take(plan.temperatureKind) {
                     next.cpuTemperature = TemperatureSensorSelector.stabilizedTemperature(
                         self.cpuTemperature(),
                         cache: &self.cpuTemperatureCache,
@@ -738,7 +777,7 @@ final class SystemMonitor: ObservableObject {
                 next.cpuTemperatureReadAt = self.cpuTemperatureCache?.updatedAt
             }
             if plan.needGPUTemperature {
-                if take(.temperature) {
+                if take(plan.temperatureKind) {
                     next.gpuTemperature = TemperatureSensorSelector.stabilizedTemperature(
                         self.maxTemperature(of: self.gpuKeys),
                         cache: &self.gpuTemperatureCache,
@@ -750,7 +789,7 @@ final class SystemMonitor: ObservableObject {
                 }
             }
             if plan.needBatteryTemperature {
-                if take(.temperature) {
+                if take(plan.temperatureKind) {
                     next.batteryTemperature = TemperatureSensorSelector.stabilizedTemperature(
                         self.maxTemperature(of: self.batteryKeys),
                         cache: &self.batteryTemperatureCache,
@@ -761,7 +800,7 @@ final class SystemMonitor: ObservableObject {
                 }
             }
             if plan.needFanSpeed {
-                if take(.fanSpeed) {
+                if take(plan.fanSpeedKind) {
                     if let speeds = self.readFanSpeeds() {
                         self.lastFanSpeeds = speeds
                         self.missedFanSpeedSamples = 0
@@ -808,10 +847,12 @@ final class SystemMonitor: ObservableObject {
                 self.refreshInFlight = false
                 let shouldRunPendingRefresh = self.pendingRefresh
                 let suppressGPU = self.pendingRefreshSuppressesGPU
+                let pendingForced = self.pendingRefreshForcing
                 self.pendingRefresh = false
                 self.pendingRefreshSuppressesGPU = false
+                self.pendingRefreshForcing.removeAll()
                 if shouldRunPendingRefresh, self.shouldRun {
-                    self.refresh(suppressImmediateGPU: suppressGPU)
+                    self.refresh(suppressImmediateGPU: suppressGPU, forcing: pendingForced)
                 }
             }
         }
@@ -956,8 +997,10 @@ final class SystemMonitor: ObservableObject {
     // MARK: - CPU usage
 
     /// Aggregated load from HOST_CPU_LOAD_INFO; usage is the busy-tick share
-    /// since the previous refresh.
-    private func readCPUUsage() -> Double? {
+    /// since the previous refresh. After a gap (CPU was not needed, or the Mac
+    /// slept) the old ticks only serve as a baseline: their average over the
+    /// whole gap is not a current reading and must not reach the history.
+    private func readCPUUsage(now: TimeInterval) -> Double? {
         var info = host_cpu_load_info()
         var count = mach_msg_type_number_t(MemoryLayout<host_cpu_load_info>.stride / MemoryLayout<integer_t>.stride)
         // mach_host_self() returns a send right the caller owns; release it or each
@@ -978,8 +1021,15 @@ final class SystemMonitor: ObservableObject {
         let busy = user + system + nice
         let total = busy + idle
 
-        defer { previousCPUTicks = (busy, total) }
+        defer { previousCPUTicks = (busy, total, now) }
         guard let previous = previousCPUTicks, total > previous.total else { return nil }
+        guard now - previous.time <= 12.5 else {
+            // The held value and its read time predate the gap: drop them so the
+            // UI and the CPU alert wait for a fresh reading, as after launch.
+            lastCPUUsage = nil
+            lastCPUUsageReadAt = nil
+            return nil
+        }
         return Double(busy - previous.busy) / Double(total - previous.total)
     }
 
@@ -994,12 +1044,14 @@ final class SystemMonitor: ObservableObject {
                                            &iterator) == kIOReturnSuccess else { return nil }
         defer { IOObjectRelease(iterator) }
 
-        var entry = IOIteratorNext(iterator)
-        while entry != 0 {
-            defer {
-                IOObjectRelease(entry)
-                entry = IOIteratorNext(iterator)
-            }
+        // The advance lives in the `while` condition so the `defer` only
+        // releases. With the advance inside the defer, returning from the loop
+        // ran it: it released the entry it was done with and then took a
+        // reference on the next service that nothing released. Machines with a
+        // second IOAccelerator (Intel dual graphics, an eGPU) leaked one
+        // io_object_t per sampling tick that way.
+        while case let entry = IOIteratorNext(iterator), entry != 0 {
+            defer { IOObjectRelease(entry) }
             // Fetch ONLY PerformanceStatistics, not the whole (large) property
             // tree. Copying every property each tick is what made continuous GPU
             // sampling for the menu bar expensive.

@@ -825,12 +825,23 @@ enum ScreenshotSupport {
 
     // MARK: - File naming
 
-    /// Stable local file name with a localizable prefix and colon-free time.
-    static func fileName(prefix: String, date: Date, fileExtension: String = "png") -> String {
+    private static let fileNameDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
-        return "\(prefix) \(formatter.string(from: date)).\(fileExtension)"
+        return formatter
+    }()
+    private static let numberTokenRegex = try? NSRegularExpression(pattern: "%#+")
+    private static let monthNameFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "LLLL"
+        return formatter
+    }()
+
+    /// Stable local file name with a localizable prefix and colon-free time.
+    static func fileName(prefix: String, date: Date, fileExtension: String = "png") -> String {
+        "\(prefix) \(fileNameDateFormatter.string(from: date)).\(fileExtension)"
     }
 
     /// Writes one drag payload into its own temporary directory. Separate
@@ -1059,7 +1070,7 @@ enum ScreenshotSupport {
     /// the run's length (minus the leading "%"). Matches are expanded from
     /// the end of the string backwards so earlier ranges stay valid.
     private static func applyingNumberTokens(_ pattern: String, number: Int) -> String {
-        guard let regex = try? NSRegularExpression(pattern: "%#+") else { return pattern }
+        guard pattern.contains("%#"), let regex = numberTokenRegex else { return pattern }
         let fullRange = NSRange(pattern.startIndex..<pattern.endIndex, in: pattern)
         var result = pattern
         let matches = regex.matches(in: pattern, range: fullRange)
@@ -1077,10 +1088,7 @@ enum ScreenshotSupport {
         components.month = month
         components.day = 1
         guard let date = Calendar(identifier: .gregorian).date(from: components) else { return "" }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "LLLL"
-        return formatter.string(from: date)
+        return monthNameFormatter.string(from: date)
     }
 
     /// First free variant of a file name: "name.png", "name 2.png", ….
@@ -1735,6 +1743,30 @@ enum ScreenshotSupport {
         guard let data = try? JSONEncoder().encode(Array(presets.suffix(backdropPresetLimit)))
         else { return "[]" }
         return String(data: data, encoding: .utf8) ?? "[]"
+    }
+
+    /// A picture's own pixels rather than a window into another picture.
+    /// `cropping(to:)` keeps the parent frame alive, so an 800x600 crop of a
+    /// 5K capture would hold the whole display in memory. Size, colour space
+    /// and byte order stay as they were; only ownership changes. Nil when the
+    /// pixels cannot be copied, and the caller keeps what it had.
+    static func independentImage(_ image: CGImage) -> CGImage? {
+        let space = image.colorSpace ?? CGColorSpaceCreateDeviceRGB()
+        let alpha: CGImageAlphaInfo
+        switch image.alphaInfo {
+        case .none, .noneSkipLast, .noneSkipFirst, .premultipliedLast, .premultipliedFirst:
+            alpha = image.alphaInfo
+        default:
+            alpha = .premultipliedLast
+        }
+        guard let context = CGContext(data: nil, width: image.width, height: image.height,
+                                      bitsPerComponent: image.bitsPerComponent, bytesPerRow: 0,
+                                      space: space, bitmapInfo: alpha.rawValue)
+        else { return nil }
+        // Straight pixels: a resize or a smoothing pass here would move them.
+        context.interpolationQuality = .none
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return context.makeImage()
     }
 }
 

@@ -63,6 +63,11 @@ final class WindowLayoutService: ObservableObject {
     /// Read on every pointer event, so it is resolved once instead of per
     /// click.
     private static let ownProcessID = Int64(getpid())
+    /// Cached gesture preferences so mouse-down events never hit UserDefaults.
+    private var cachedGestureEnabled = false
+    private var cachedMoveModifiers = WindowGestureSupport.defaultModifiers
+    private var cachedResizeModifiers = WindowGestureSupport.resizeModifiers(from: WindowGestureSupport.defaultModifiers)
+    private var cachedRaiseOnGesture = false
     private let frameTolerance: CGFloat = 8
     private let anchorTolerance: CGFloat = 36
     private let moveGestureUpdateInterval: TimeInterval = 1.0 / 120.0
@@ -77,18 +82,28 @@ final class WindowLayoutService: ObservableObject {
     func syncWithPreferences() {
         let available = AppFeature.windowLayout.isAvailable
         let trusted = AXIsProcessTrusted()
+        let defaults = UserDefaults.standard
+        let gestureOn = defaults.bool(forKey: DefaultsKey.windowGestureEnabled)
+        let moveMods = WindowGestureSupport.modifiers(
+            from: defaults.string(forKey: DefaultsKey.windowGestureModifiers)
+        )
+        cachedGestureEnabled = available && gestureOn
+        cachedMoveModifiers = moveMods
+        cachedResizeModifiers = WindowGestureSupport.resizeModifiers(from: moveMods)
+        cachedRaiseOnGesture = defaults.bool(forKey: DefaultsKey.windowGestureRaiseWindow)
+
         let wantsShortcuts = available
-            && UserDefaults.standard.bool(forKey: DefaultsKey.windowLayoutShortcutsEnabled)
+            && defaults.bool(forKey: DefaultsKey.windowLayoutShortcutsEnabled)
             && trusted
         wantsShortcuts ? registerHotkeys() : unregisterHotkeys()
 
         let wantsGesture = available
-            && UserDefaults.standard.bool(forKey: DefaultsKey.windowGestureEnabled)
+            && gestureOn
             && trusted
         wantsGesture ? startGestureTap() : stopGestureTap()
 
         let wantsEdgeSnap = available
-            && UserDefaults.standard.bool(forKey: DefaultsKey.windowEdgeSnapEnabled)
+            && defaults.bool(forKey: DefaultsKey.windowEdgeSnapEnabled)
             && !WindowEdgeSnapSupport.isSystemTilingEnabled
             && trusted
         wantsEdgeSnap ? startEdgeSnapTap() : stopEdgeSnapTap()
@@ -261,7 +276,13 @@ final class WindowLayoutService: ObservableObject {
         guard let onScreenWindowIDs = onScreenWindowIDs() else { return nil }
         for pid in pids {
             let isFocusedOwnApp = pid == ownPID && hasFocusedResizableOwnWindow
-            guard let app = NSWorkspace.shared.runningApplications.first(where: { $0.processIdentifier == pid }),
+            // One lookup by pid, not a fresh bridge of every running app on
+            // each turn of a list that can hold dozens of them.
+            // isTerminated is explicit because runningApplications drops a dead
+            // pid on its own and NSRunningApplication(processIdentifier:) does
+            // not: it answers with a terminated instance.
+            guard let app = NSRunningApplication(processIdentifier: pid),
+                  !app.isTerminated,
                   isFocusedOwnApp
                     || (app.activationPolicy == .regular && !app.isHidden
                         && app.bundleIdentifier != ownBundleID)
@@ -315,9 +336,10 @@ final class WindowLayoutService: ObservableObject {
             hasRequiredCapability = canSetFullScreen(on: window)
         }
         guard hasRequiredCapability else { return nil }
+        let pid = app.processIdentifier
         let key = WindowLayoutWindowKey(
-            processID: app.processIdentifier,
-            processLaunchTime: app.launchDate?.timeIntervalSinceReferenceDate ?? 0,
+            processID: pid,
+            processLaunchTime: WindowLayoutProcessStartTime(of: pid) ?? 0,
             windowID: windowID
         )
         return WindowLayoutTarget(window: window, key: key, frame: frame)
@@ -355,7 +377,7 @@ final class WindowLayoutService: ObservableObject {
             if launchTimes[pid] == nil {
                 guard let app = NSRunningApplication(processIdentifier: pid),
                       app.activationPolicy == .regular else { continue }
-                launchTimes[pid] = app.launchDate?.timeIntervalSinceReferenceDate ?? 0
+                launchTimes[pid] = WindowLayoutProcessStartTime(of: pid) ?? 0
             }
             guard let launchTime = launchTimes[pid] else { continue }
             keys.insert(WindowLayoutWindowKey(processID: pid,
@@ -853,15 +875,9 @@ final class WindowLayoutService: ObservableObject {
     }
 
     private func edgeSnapConflictsWithWindowGesture(flags: CGEventFlags) -> Bool {
-        guard UserDefaults.standard.bool(forKey: DefaultsKey.windowGestureEnabled) else { return false }
-        let move = WindowGestureSupport.modifiers(
-            from: UserDefaults.standard.string(forKey: DefaultsKey.windowGestureModifiers)
-        )
-        return WindowGestureSupport.modifiersMatch(eventFlags: flags, expected: move)
-            || WindowGestureSupport.modifiersMatch(
-                eventFlags: flags,
-                expected: WindowGestureSupport.resizeModifiers(from: move)
-            )
+        guard cachedGestureEnabled else { return false }
+        return WindowGestureSupport.modifiersMatch(eventFlags: flags, expected: cachedMoveModifiers)
+            || WindowGestureSupport.modifiersMatch(eventFlags: flags, expected: cachedResizeModifiers)
     }
 
     private func makeEdgeSnapDrag(pointerStart: CGPoint,
@@ -1266,10 +1282,8 @@ final class WindowLayoutService: ObservableObject {
     private func gestureChord(type: CGEventType,
                               flags: CGEventFlags) -> (button: WindowPointerGesture.Button,
                                                        wantsResize: Bool)? {
-        let moveModifiers = WindowGestureSupport.modifiers(
-            from: UserDefaults.standard.string(forKey: DefaultsKey.windowGestureModifiers)
-        )
-        let resizeModifiers = WindowGestureSupport.resizeModifiers(from: moveModifiers)
+        let moveModifiers = cachedMoveModifiers
+        let resizeModifiers = cachedResizeModifiers
         if type == .leftMouseDown,
            WindowGestureSupport.modifiersMatch(eventFlags: flags, expected: moveModifiers) {
             return (.primary, false)
@@ -1325,7 +1339,7 @@ final class WindowLayoutService: ObservableObject {
         // at pointer speed and the flag only needs to move twice.
         gestureAssistiveMode?.resume()
         gestureAssistiveMode = EnhancedUserInterfaceSuspension.suspend(forAppOf: pending.window)
-        if UserDefaults.standard.bool(forKey: DefaultsKey.windowGestureRaiseWindow) {
+        if cachedRaiseOnGesture {
             _ = pending.app.activate(options: [])
             AXUIElementPerformAction(pending.window, kAXRaiseAction as CFString)
         }

@@ -29,6 +29,12 @@ enum WindowEnumerator {
     /// tree within the process thread budget while collapsing it into a few
     /// bounded AX batches.
     private static let maximumConcurrentQueries = 24
+    /// Ceiling on the whole batch, which the main thread waits out. Generous
+    /// against the messaging timeouts above even with every query as slow as
+    /// they allow, so only a dispatch pool with no thread to give can outlast
+    /// it (issue #971) — and then no answer was ever coming. A stalled main
+    /// thread stalls the event taps with it (issue #189), so it must expire.
+    private static let accessibilityBatchBudget: TimeInterval = 5.0
 
     static func listWindows(groupByApp: Bool = UserDefaults.standard.bool(forKey: DefaultsKey.switcherMergeTabs)) -> [SwitcherItem] {
         listWindows(
@@ -354,7 +360,8 @@ enum WindowEnumerator {
         guard !orderedPIDs.isEmpty else { return [:] }
         let screenFrames = NSScreen.screens.map(\.frame)
         var result: [pid_t: AccessibilityWindowSnapshotList] = [:]
-        let resultLock = NSLock()
+        var pendingQueries = orderedPIDs.count
+        let resultLock = NSCondition()
         // A remote app can consume its whole messaging timeout. Overlap those
         // independent calls so several slow background helpers cost one wait,
         // not one wait each, while preserving Accessibility-only windows. The
@@ -364,19 +371,31 @@ enum WindowEnumerator {
         queryQueue.maxConcurrentOperationCount = min(maximumConcurrentQueries, orderedPIDs.count)
         for pid in orderedPIDs {
             queryQueue.addOperation {
-                guard let windows = accessibilityWindows(
+                let windows = accessibilityWindows(
                     for: pid,
                     bundleIdentifier: bundleIdentifiers[pid],
                     acceptsUndescribedSubroles: undescribedSubrolePids.contains(pid),
                     screenFrames: screenFrames
-                ) else { return }
+                )
                 resultLock.lock()
-                result[pid] = windows
+                if let windows { result[pid] = windows }
+                pendingQueries -= 1
+                if pendingQueries == 0 { resultLock.broadcast() }
                 resultLock.unlock()
             }
         }
-        queryQueue.waitUntilAllOperationsAreFinished()
-        return result
+        // Operations still queued when the budget runs out are cancelled and
+        // the answers already in hand are returned. An app missing from that
+        // map reads downstream like an app that could not answer Accessibility,
+        // which every caller already handles.
+        let deadline = Date(timeIntervalSinceNow: accessibilityBatchBudget)
+        resultLock.lock()
+        while pendingQueries > 0, resultLock.wait(until: deadline) {}
+        let exhaustedBudget = pendingQueries > 0
+        let collected = result
+        resultLock.unlock()
+        if exhaustedBudget { queryQueue.cancelAllOperations() }
+        return collected
     }
 
     private static func accessibilityWindows(for pid: pid_t,
@@ -407,12 +426,16 @@ enum WindowEnumerator {
         }
         for attribute in [kAXMainWindowAttribute, kAXFocusedWindowAttribute] {
             if let window = accessibilityWindowAttribute(app, attribute as String) {
+                // Both attributes almost always point at a window kAXWindows
+                // already gave us; check the in-process duplicate before
+                // paying four Accessibility round trips to inspect it.
+                guard !contains(window, in: axWindows) else { continue }
                 AXUIElementSetMessagingTimeout(window, 0.35)
                 if isUserFacingWindow(window,
                                       bundleIdentifier: bundleIdentifier,
                                       acceptsUndescribedSubroles: acceptsUndescribedSubroles,
                                       screenFrames: screenFrames) {
-                    appendUnique(window, to: &axWindows)
+                    axWindows.append(window)
                 }
             }
         }
@@ -586,8 +609,12 @@ enum WindowEnumerator {
     }
 
     private static func appendUnique(_ window: AXUIElement, to windows: inout [AXUIElement]) {
-        guard !windows.contains(where: { CFEqual($0, window) }) else { return }
+        guard !contains(window, in: windows) else { return }
         windows.append(window)
+    }
+
+    private static func contains(_ window: AXUIElement, in windows: [AXUIElement]) -> Bool {
+        windows.contains { CFEqual($0, window) }
     }
 
     private static func accessibilityWindowAttribute(_ app: AXUIElement, _ attribute: String) -> AXUIElement? {

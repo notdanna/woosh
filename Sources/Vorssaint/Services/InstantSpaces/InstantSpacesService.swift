@@ -48,6 +48,7 @@ final class InstantSpacesService: ObservableObject {
 
     private var swipeTracking = false
     private var swipeFired = false
+    private var cachedHotkeysEnabled = true
 
     private init() {
         reloadConfig()
@@ -62,6 +63,7 @@ final class InstantSpacesService: ObservableObject {
         customShortcuts.append(item)
         InstantSpacesConfigManager.saveShortcuts(customShortcuts)
         activeBindings = InstantSpacesConfigManager.convertToHotkeys(customShortcuts)
+        syncHotkeysTapIfRunning()
     }
 
     func updateShortcut(_ item: InstantSpacesShortcutItem) {
@@ -69,6 +71,7 @@ final class InstantSpacesService: ObservableObject {
             customShortcuts[idx] = item
             InstantSpacesConfigManager.saveShortcuts(customShortcuts)
             activeBindings = InstantSpacesConfigManager.convertToHotkeys(customShortcuts)
+            syncHotkeysTapIfRunning()
         }
     }
 
@@ -76,21 +79,24 @@ final class InstantSpacesService: ObservableObject {
         customShortcuts.removeAll { $0.id == id }
         InstantSpacesConfigManager.saveShortcuts(customShortcuts)
         activeBindings = InstantSpacesConfigManager.convertToHotkeys(customShortcuts)
+        syncHotkeysTapIfRunning()
     }
 
     func resetShortcutsToDefaults() {
         customShortcuts = InstantSpacesConfigManager.defaultShortcuts()
         InstantSpacesConfigManager.saveShortcuts(customShortcuts)
         activeBindings = InstantSpacesConfigManager.convertToHotkeys(customShortcuts)
+        syncHotkeysTapIfRunning()
     }
 
     func syncWithPreferences() {
         let defaults = UserDefaults.standard
         let wanted = AppFeature.instantSpaces.isAvailable
             && defaults.bool(forKey: DefaultsKey.instantSpacesEnabled)
+        cachedHotkeysEnabled = defaults.bool(forKey: DefaultsKey.instantSpacesHotkeysEnabled)
 
         if wanted, Permissions.shared.accessibility {
-            start()
+            start(defaults: defaults)
         } else {
             stop()
         }
@@ -98,28 +104,36 @@ final class InstantSpacesService: ObservableObject {
         SpaceMenuBarIndicator.shared.syncWithPreferences(isEnabled: isRunning)
     }
 
-    private func start() {
+    private func start(defaults: UserDefaults = .standard) {
         reloadConfig()
-        guard !isRunning else {
-            SpaceMenuBarIndicator.shared.syncWithPreferences(isEnabled: true)
-            return
+        let wantsSwipe = defaults.bool(forKey: DefaultsKey.instantSpacesTrackpadSwipeEnabled)
+        let wantsHotkeys = cachedHotkeysEnabled && !activeBindings.isEmpty
+
+        wantsSwipe ? installGestureTap() : removeGestureTap()
+        wantsHotkeys ? installHotkeyTap() : removeHotkeyTap()
+
+        if !isRunning {
+            spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.activeSpaceDidChangeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                SpacePredictionCache.shared.reset()
+                SpaceMenuBarIndicator.shared.refresh()
+                self?.restoreCursorVisibility()
+            }
+            isRunning = true
         }
-
-        installGestureTap()
-        installHotkeyTap()
-
-        spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.activeSpaceDidChangeNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            SpacePredictionCache.shared.reset()
-            SpaceMenuBarIndicator.shared.refresh()
-            self?.restoreCursorVisibility()
-        }
-
-        isRunning = true
         SpaceMenuBarIndicator.shared.syncWithPreferences(isEnabled: true)
+    }
+
+    private func syncHotkeysTapIfRunning() {
+        guard isRunning else { return }
+        if cachedHotkeysEnabled, !activeBindings.isEmpty {
+            installHotkeyTap()
+        } else {
+            removeHotkeyTap()
+        }
     }
 
     private func stop() {
@@ -168,6 +182,7 @@ final class InstantSpacesService: ObservableObject {
     private func removeGestureTap() {
         if let gestureTap {
             CGEvent.tapEnable(tap: gestureTap, enable: false)
+            CFMachPortInvalidate(gestureTap)
         }
         if let gestureSource {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), gestureSource, .commonModes)
@@ -301,6 +316,7 @@ final class InstantSpacesService: ObservableObject {
     private func removeHotkeyTap() {
         if let hotkeyTap {
             CGEvent.tapEnable(tap: hotkeyTap, enable: false)
+            CFMachPortInvalidate(hotkeyTap)
         }
         if let hotkeySource {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), hotkeySource, .commonModes)
@@ -314,10 +330,7 @@ final class InstantSpacesService: ObservableObject {
             if let hotkeyTap { CGEvent.tapEnable(tap: hotkeyTap, enable: true) }
             return Unmanaged.passUnretained(event)
         }
-        guard type == .keyDown else { return Unmanaged.passUnretained(event) }
-
-        let defaults = UserDefaults.standard
-        guard defaults.bool(forKey: DefaultsKey.instantSpacesHotkeysEnabled) else {
+        guard type == .keyDown, cachedHotkeysEnabled else {
             return Unmanaged.passUnretained(event)
         }
 
@@ -333,6 +346,10 @@ final class InstantSpacesService: ObservableObject {
                         let proc = Process()
                         proc.executableURL = URL(fileURLWithPath: "/bin/sh")
                         proc.arguments = ["-c", commandToRun]
+                        proc.standardInput = FileHandle.nullDevice
+                        proc.standardOutput = FileHandle.nullDevice
+                        proc.standardError = FileHandle.nullDevice
+                        proc.terminationHandler = { _ in }
                         try? proc.run()
                     }
                     return nil

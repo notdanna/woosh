@@ -9,6 +9,7 @@ enum CPUTemperaturePlatform: Equatable {
     case appleM2Family
     case appleM3Family
     case appleM4Family
+    case appleM4MaxFamily
     case appleM5Family
     case generic
 }
@@ -22,10 +23,12 @@ struct CachedSensorReading {
 enum TemperatureSensorSelector {
     static let minimumChipTemperature = 10.0
 
+    // Includes the alternate M1 layout (Tp<n>a / Te<n>a on MacBookPro17,1 and Macmini9,1).
     private static let appleM1CPUCoreKeys: Set<String> = [
         "Tp09", "Tp0T",
         "Tp01", "Tp05", "Tp0D", "Tp0H",
         "Tp0L", "Tp0P", "Tp0X", "Tp0b",
+        "Tp2a", "Tp3a", "Tp4a", "Tp5a", "Tp7a", "Tp8a", "Tp9a", "Te0a", "Te3a",
     ]
 
     private static let appleM2CPUCoreKeys: Set<String> = [
@@ -45,6 +48,12 @@ enum TemperatureSensorSelector {
         "Te05", "Te0S", "Te09", "Te0H",
         "Tp01", "Tp05", "Tp09", "Tp0D",
         "Tp0V", "Tp0Y", "Tp0b", "Tp0e",
+    ]
+
+    private static let appleM4MaxCPUCoreKeys: Set<String> = [
+        "Tex0", "Tex1", "Tex2", "Tex3",
+        "Tpx0", "Tpx1", "Tpx2", "Tpx3", "Tpx4", "Tpx5",
+        "Tpx8", "Tpx9", "TpxA", "TpxB", "TpxC", "TpxD",
     ]
 
     private static let appleM5CPUCoreKeys: Set<String> = [
@@ -67,16 +76,48 @@ enum TemperatureSensorSelector {
         }
     }
 
+    static func platform(brandString: String?,
+                         modelIdentifier: String?,
+                         performanceCoreCount: Int?,
+                         efficiencyCoreCount: Int?) -> CPUTemperaturePlatform {
+        let identified = platform(brandString: brandString)
+        guard brandString?.trimmingCharacters(in: .whitespacesAndNewlines) == "Apple M4 Max",
+              modelIdentifier == "Mac16,5",
+              performanceCoreCount == 10,
+              efficiencyCoreCount == 4 else {
+            return identified
+        }
+        return .appleM4MaxFamily
+    }
+
     static func currentPlatform() -> CPUTemperaturePlatform {
+        guard let brand = sysctlString("machdep.cpu.brand_string") else {
+            return .generic
+        }
+        let identified = platform(brandString: brand)
+        guard brand.trimmingCharacters(in: .whitespacesAndNewlines) == "Apple M4 Max" else {
+            return identified
+        }
+        return platform(brandString: brand,
+                        modelIdentifier: sysctlString("hw.model"),
+                        performanceCoreCount: sysctlInteger("hw.perflevel0.physicalcpu"),
+                        efficiencyCoreCount: sysctlInteger("hw.perflevel1.physicalcpu"))
+    }
+
+    private static func sysctlString(_ name: String) -> String? {
         var size = 0
-        guard sysctlbyname("machdep.cpu.brand_string", nil, &size, nil, 0) == 0, size > 0 else {
-            return .generic
-        }
+        guard sysctlbyname(name, nil, &size, nil, 0) == 0, size > 0 else { return nil }
         var buffer = [CChar](repeating: 0, count: size)
-        guard sysctlbyname("machdep.cpu.brand_string", &buffer, &size, nil, 0) == 0 else {
-            return .generic
-        }
-        return platform(brandString: String(cString: buffer))
+        guard sysctlbyname(name, &buffer, &size, nil, 0) == 0 else { return nil }
+        return String(cString: buffer)
+    }
+
+    private static func sysctlInteger(_ name: String) -> Int? {
+        var value: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        guard sysctlbyname(name, &value, &size, nil, 0) == 0,
+              size == MemoryLayout<Int32>.size else { return nil }
+        return Int(value)
     }
 
     static func displayedCPUTemperature(readings: [(key: String, value: Double)],
@@ -93,7 +134,8 @@ enum TemperatureSensorSelector {
 
     static func hasCPUCoreSet(platform: CPUTemperaturePlatform) -> Bool {
         switch platform {
-        case .appleM1Family, .appleM2Family, .appleM3Family, .appleM4Family, .appleM5Family:
+        case .appleM1Family, .appleM2Family, .appleM3Family, .appleM4Family,
+             .appleM4MaxFamily, .appleM5Family:
             return true
         case .generic: return false
         }
@@ -109,6 +151,8 @@ enum TemperatureSensorSelector {
             return appleM3CPUCoreKeys.contains(key)
         case .appleM4Family:
             return appleM4CPUCoreKeys.contains(key)
+        case .appleM4MaxFamily:
+            return appleM4MaxCPUCoreKeys.contains(key)
         case .appleM5Family:
             return appleM5CPUCoreKeys.contains(key)
         case .generic:

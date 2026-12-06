@@ -317,14 +317,18 @@ enum ScratchpadSupport {
         return idle > limit
     }
 
-    /// Suggested name for the exported file, like "Scratchpad 2026-07-17.txt".
-    static func exportFileName(title: String, date: Date) -> String {
+    private static let exportDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
+
+    /// Suggested name for the exported file, like "Scratchpad 2026-07-17.txt".
+    static func exportFileName(title: String, date: Date) -> String {
         let safeTitle = sanitizedPadName(title)
             .replacingOccurrences(of: "/", with: "-")
             .replacingOccurrences(of: ":", with: "-")
-        return "\(safeTitle) \(formatter.string(from: date)).txt"
+        return "\(safeTitle) \(exportDateFormatter.string(from: date)).txt"
     }
 }

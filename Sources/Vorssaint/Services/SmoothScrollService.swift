@@ -51,11 +51,17 @@ final class SmoothScrollService: ObservableObject {
     /// Timestamp (ns, event clock) of the last event carrying a gesture phase —
     /// only touch devices emit those. Read/written solely on the tap callback.
     private var lastGesturePhaseTimestamp: UInt64?
+    /// Cached on the main thread when preferences change so wheel ticks never
+    /// hit `UserDefaults` on every event.
+    private var cachedInvertVertical = false
+    private var cachedInvertHorizontal = false
+    private var cachedStep = Double(SmoothScrollSupport.sanitizedStep(0))
 
     private init() {}
 
     /// Applies the persisted preference; safe to call repeatedly.
     func syncWithPreferences() {
+        refreshCachedPreferences()
         let wanted = AppFeature.smoothScroll.isAvailable
             && UserDefaults.standard.bool(forKey: DefaultsKey.smoothScrollEnabled)
         if wanted, Permissions.shared.accessibility {
@@ -63,6 +69,18 @@ final class SmoothScrollService: ObservableObject {
         } else {
             stop()
         }
+    }
+
+    func preferencesDidChange() {
+        refreshCachedPreferences()
+    }
+
+    private func refreshCachedPreferences() {
+        let defaults = UserDefaults.standard
+        cachedInvertVertical = defaults.bool(forKey: DefaultsKey.scrollInverterEnabled)
+        cachedInvertHorizontal = defaults.bool(forKey: DefaultsKey.scrollInverterHorizontalEnabled)
+        cachedStep = Double(SmoothScrollSupport.sanitizedStep(
+            defaults.integer(forKey: DefaultsKey.smoothScrollStep)))
     }
 
     /// Force-stops the tap regardless of the preference. Used before the app
@@ -195,11 +213,8 @@ final class SmoothScrollService: ObservableObject {
                 .scrollDirection,
                 at: event.location,
                 sourceProcessID: sourceProcessID)
-        let defaults = UserDefaults.standard
-        let invertVertical = invertHere
-            && defaults.bool(forKey: DefaultsKey.scrollInverterEnabled) ? -1.0 : 1.0
-        let invertHorizontal = invertHere
-            && defaults.bool(forKey: DefaultsKey.scrollInverterHorizontalEnabled) ? -1.0 : 1.0
+        let invertVertical = invertHere && cachedInvertVertical ? -1.0 : 1.0
+        let invertHorizontal = invertHere && cachedInvertHorizontal ? -1.0 : 1.0
         let shiftPressed = event.flags.contains(.maskShift)
         let vertical: Double
         let horizontal: Double
@@ -210,8 +225,7 @@ final class SmoothScrollService: ObservableObject {
             // the step scales it from there. No Shift redirect: the system
             // never translates continuous events, apps react to the replayed
             // Shift flag.
-            let userStep = Double(SmoothScrollSupport.sanitizedStep(
-                UserDefaults.standard.integer(forKey: DefaultsKey.smoothScrollStep)))
+            let userStep = cachedStep
             vertical = SmoothScrollSupport.continuousDistance(
                 fixedPointDelta: event.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1),
                 pointDelta: Double(event.getIntegerValueField(.scrollWheelEventPointDeltaAxis1)),
@@ -237,8 +251,7 @@ final class SmoothScrollService: ObservableObject {
             )
             vertical = axes.vertical * invertVertical
             horizontal = axes.horizontal * invertHorizontal
-            step = Double(SmoothScrollSupport.sanitizedStep(
-                UserDefaults.standard.integer(forKey: DefaultsKey.smoothScrollStep)))
+            step = cachedStep
         }
         guard vertical != 0 || horizontal != 0 else {
             return Unmanaged.passUnretained(event)

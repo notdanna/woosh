@@ -80,11 +80,15 @@ struct AppUpdatesSettings: View {
         }
     }
 
-    private func nextCheckText(_ date: Date) -> String {
+    private static let shortDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateStyle = .short
         formatter.timeStyle = .short
         formatter.locale = .current
-        return formatter.string(from: date)
+        return formatter
+    }()
+
+    private func nextCheckText(_ date: Date) -> String {
+        Self.shortDateFormatter.string(from: date)
     }
 }

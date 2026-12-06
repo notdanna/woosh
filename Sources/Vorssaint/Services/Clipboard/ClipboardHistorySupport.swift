@@ -107,6 +107,25 @@ struct ClipboardHistoryEntry: Codable, Equatable, Identifiable {
         }
     }
 
+    /// How much of an entry the search index folds. A saved document can run
+    /// to `ClipboardHistoryEditing.maxCharacters`, and folding all of it for
+    /// every rebuild of the history's search cache cost tens of megabytes and
+    /// hundreds of milliseconds for a handful of long entries. The index
+    /// covers the opening of each entry; the deferred pass in
+    /// `ClipboardHistoryService` covers the rest of the text.
+    static let indexCharacters = 4_096
+
+    /// `text` cut to `limit` grapheme clusters, without splitting a Character,
+    /// plus whether anything was cut.
+    static func indexedText(_ text: String, limit: Int = indexCharacters) -> (text: String, isTruncated: Bool) {
+        // Native strings count UTF-8 bytes without walking the text, and a
+        // grapheme cluster is never fewer than one byte, so a text within the
+        // byte limit is within the character limit too.
+        guard text.utf8.count > limit else { return (text, false) }
+        let end = text.index(text.startIndex, offsetBy: limit, limitedBy: text.endIndex) ?? text.endIndex
+        return end == text.endIndex ? (text, false) : (String(text[..<end]), true)
+    }
+
     /// What the search box can match. Image entries carry the localized label
     /// plus dimensions so typing "image"/"imagem" finds them.
     func searchableText(imageLabel: String) -> String {
@@ -211,35 +230,175 @@ enum ClipboardHistoryEditing {
     }
 }
 
-struct ClipboardHistorySearchCandidate {
-    var index: Int
-    var text: String
-    var isPinned: Bool
+struct ClipboardHistorySearchFolded: Equatable {
+    /// Shares the source string with the entry so an unchanged entry can reuse its fold without copying a prefix.
+    let source: String
+    let normalizedText: String
+    /// The words of `normalizedText`, or nil when the index is only the
+    /// opening of a longer text. A truncated word set would rank a match that
+    /// happens to fall on a word boundary deep inside a document as a whole
+    /// word hit over the same match in a short entry.
+    let words: Set<String>?
+    /// Whether the index covers the whole entry.
+    let isComplete: Bool
+
+    init(source: String, limit: Int = ClipboardHistoryEntry.indexCharacters) {
+        self.source = source
+        let indexed = ClipboardHistoryEntry.indexedText(source, limit: limit)
+        isComplete = !indexed.isTruncated
+        let folded = ClipboardHistorySearch.normalized(indexed.text)
+        self.normalizedText = folded
+        self.words = isComplete ? ClipboardHistorySearch.words(in: folded) : nil
+    }
 }
+
+struct ClipboardHistorySearchCandidate: Equatable {
+    var index: Int
+    var isPinned: Bool
+    /// True when the entry runs past `ClipboardHistoryEntry.indexCharacters`,
+    /// so `normalizedText` covers only its opening and a match further in
+    /// needs the service's deferred full-text pass.
+    let isIndexTruncated: Bool
+    private(set) var normalizedText: String
+    private(set) var words: Set<String>?
+
+    init(index: Int,
+         isPinned: Bool,
+         normalizedText: String,
+         words: Set<String>?,
+         isIndexTruncated: Bool) {
+        self.index = index
+        self.isPinned = isPinned
+        self.normalizedText = normalizedText
+        self.words = words
+        self.isIndexTruncated = isIndexTruncated
+    }
+
+    /// A candidate folded from scratch in one call, for tests and one-off
+    /// comparisons against the cached index.
+    init(index: Int,
+         text: String,
+         isPinned: Bool,
+         limit: Int = ClipboardHistoryEntry.indexCharacters) {
+        let folded = ClipboardHistorySearchFolded(source: text, limit: limit)
+        self.init(index: index,
+                  isPinned: isPinned,
+                  normalizedText: folded.normalizedText,
+                  words: folded.words,
+                  isIndexTruncated: !folded.isComplete)
+    }
+}
+
+struct ClipboardHistorySearchCache {
+    private var foldedEntries: [UUID: ClipboardHistorySearchFolded] = [:]
+    private var cachedCandidates: [ClipboardHistorySearchCandidate] = []
+    private var cachedStamp: Int?
+    private var cachedImageLabel: String?
+
+    var cachedEntryCount: Int { foldedEntries.count }
+    var candidateCount: Int { cachedCandidates.count }
+    private(set) var foldCount = 0
+
+    mutating func candidates(for entries: [ClipboardHistoryEntry],
+                             stamp: Int,
+                             imageLabel: String) -> [ClipboardHistorySearchCandidate] {
+        if cachedStamp == stamp && cachedImageLabel == imageLabel {
+            return cachedCandidates
+        }
+
+        if entries.isEmpty {
+            clear()
+            cachedStamp = stamp
+            cachedImageLabel = imageLabel
+            return []
+        }
+
+        var nextFolded: [UUID: ClipboardHistorySearchFolded] = [:]
+        nextFolded.reserveCapacity(entries.count)
+
+        let candidates = entries.enumerated().map { index, entry in
+            let source = entry.searchableText(imageLabel: imageLabel)
+            let folded: ClipboardHistorySearchFolded
+            if let existing = foldedEntries[entry.id], existing.source == source {
+                folded = existing
+            } else {
+                folded = ClipboardHistorySearchFolded(source: source)
+                foldCount += 1
+            }
+            nextFolded[entry.id] = folded
+            return ClipboardHistorySearchCandidate(index: index,
+                                                   isPinned: entry.isPinned,
+                                                   normalizedText: folded.normalizedText,
+                                                   words: folded.words,
+                                                   isIndexTruncated: !folded.isComplete)
+        }
+
+        foldedEntries = nextFolded
+        cachedStamp = stamp
+        cachedImageLabel = imageLabel
+        cachedCandidates = candidates
+        return candidates
+    }
+
+    mutating func prune(keeping entries: [ClipboardHistoryEntry], imageLabel: String? = nil) {
+        if entries.isEmpty {
+            clear()
+            return
+        }
+        guard !foldedEntries.isEmpty || !cachedCandidates.isEmpty else { return }
+        guard let label = imageLabel ?? cachedImageLabel else { return }
+        cachedCandidates.removeAll()
+        cachedStamp = nil
+        var retained: [UUID: ClipboardHistorySearchFolded] = [:]
+        retained.reserveCapacity(foldedEntries.count)
+        for entry in entries {
+            if let existing = foldedEntries[entry.id],
+               existing.source == entry.searchableText(imageLabel: label) {
+                retained[entry.id] = existing
+            }
+        }
+        foldedEntries = retained
+    }
+
+    func isCached(id: UUID) -> Bool {
+        foldedEntries[id] != nil
+    }
+
+    mutating func clear() {
+        foldedEntries.removeAll()
+        cachedCandidates.removeAll()
+        cachedStamp = nil
+        cachedImageLabel = nil
+    }
+}
+
+enum ClipboardHistorySearchSurface: Hashable { case quick, view(UUID), commandBar }
+typealias ClipboardHistorySearchResults = (query: String, stamp: Int, imageLabel: String, result: [ClipboardHistoryEntry])
 
 enum ClipboardHistorySearch {
     static func rankedIndexes(candidates: [ClipboardHistorySearchCandidate],
-                              matching query: String) -> [Int] {
+                              matching query: String,
+                              completeText: ((Int) -> String)? = nil,
+                              isCancelled: () -> Bool = { false }) -> [Int] {
         let normalizedQuery = normalized(query)
         let tokens = queryTokens(normalizedQuery)
         guard !tokens.isEmpty else { return candidates.map(\.index) }
 
-        return candidates
-            .compactMap { candidate -> (index: Int, score: Int, originalOrder: Int)? in
-                let text = normalized(candidate.text)
-                guard tokens.allSatisfy({ text.contains($0) }) else { return nil }
-                return (candidate.index,
-                        score(for: text,
-                              normalizedQuery: normalizedQuery,
-                              tokens: tokens,
-                              isPinned: candidate.isPinned),
-                        candidate.index)
-            }
-            .sorted {
-                if $0.score != $1.score { return $0.score > $1.score }
-                return $0.originalOrder < $1.originalOrder
-            }
-            .map(\.index)
+        var matches: [(index: Int, score: Int)] = []
+        for candidate in candidates {
+            if isCancelled() { return [] }
+            // Hold at most one document's full fold and word set during the background pass.
+            let full = candidate.isIndexTruncated ? completeText.map { normalized($0(candidate.index)) } : nil
+            let text = full ?? candidate.normalizedText
+            guard tokens.allSatisfy({ text.contains($0) }) else { continue }
+            if isCancelled() { return [] }
+            let score = score(for: text, words: full.map { words(in: $0) } ?? candidate.words,
+                              normalizedQuery: normalizedQuery, tokens: tokens, isPinned: candidate.isPinned)
+            matches.append((candidate.index, score))
+        }
+        return matches.sorted {
+            $0.score == $1.score ? $0.index < $1.index : $0.score > $1.score
+        }.map(\.index)
     }
 
     static func matches(_ text: String, query: String) -> Bool {
@@ -250,17 +409,28 @@ enum ClipboardHistorySearch {
         return tokens.allSatisfy { normalizedText.contains($0) }
     }
 
+    static func words(in normalizedText: String) -> Set<String> {
+        Set(normalizedText.split(whereSeparator: \.isWhitespace).map(String.init))
+    }
+
     private static func score(for text: String,
+                              words: Set<String>?,
                               normalizedQuery: String,
                               tokens: [String],
                               isPinned: Bool) -> Int {
         var score = isPinned ? 30 : 0
-        if text == normalizedQuery { score += 1_200 }
+        if words != nil && text == normalizedQuery { score += 1_200 }
         if text.hasPrefix(normalizedQuery) { score += 900 }
         if text.contains(normalizedQuery) { score += 700 }
 
-        let words = Set(text.split(whereSeparator: \.isWhitespace).map(String.init))
         for token in tokens {
+            // Only the opening of a long entry is indexed, so word boundaries
+            // seen there say nothing about the match itself: every token
+            // inside such an entry scores the same flat match.
+            guard let words else {
+                score += 40
+                continue
+            }
             if words.contains(token) {
                 score += 140
             } else if words.contains(where: { $0.hasPrefix(token) }) {
@@ -279,7 +449,7 @@ enum ClipboardHistorySearch {
             .filter { !$0.isEmpty }
     }
 
-    private static func normalized(_ value: String) -> String {
+    static func normalized(_ value: String) -> String {
         value
             .folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive],
                      locale: .current)

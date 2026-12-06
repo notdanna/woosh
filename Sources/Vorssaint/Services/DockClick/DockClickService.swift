@@ -836,9 +836,8 @@ final class DockClickService {
            NSRunningApplication(processIdentifier: dockPIDCache)?.isTerminated == false {
             return dockPIDCache
         }
-        let pid = NSWorkspace.shared.runningApplications.first {
-            $0.bundleIdentifier == "com.apple.dock"
-        }?.processIdentifier
+        let pid = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock")
+            .first?.processIdentifier
         dockPIDCache = pid
         return pid
     }

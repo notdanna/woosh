@@ -182,6 +182,23 @@ enum CommandBarDates {
         return Result(formatted: counted, detail: longDate(target, locale: locale))
     }
 
+    private static let formatterCache: NSCache<NSString, DateFormatter> = {
+        let cache = NSCache<NSString, DateFormatter>()
+        cache.countLimit = 48
+        return cache
+    }()
+
+    private static func cachedFormatter(key: String, configure: (DateFormatter) -> Void) -> DateFormatter {
+        let nsKey = key as NSString
+        if let cached = formatterCache.object(forKey: nsKey) {
+            return cached
+        }
+        let formatter = DateFormatter()
+        configure(formatter)
+        formatterCache.setObject(formatter, forKey: nsKey)
+        return formatter
+    }
+
     /// "time in tokyo", "hora em londres", "tokyo time".
     private static func timeSomewhereElse(_ tokens: [String],
                                           now: Date,
@@ -195,16 +212,18 @@ enum CommandBarDates {
         let name = rest.joined(separator: " ")
         guard let zone = zonesByCity[name] ?? zonesByCity[rest[rest.count - 1]] else { return nil }
 
-        let time = DateFormatter()
-        time.locale = locale
-        time.timeZone = zone
-        time.dateStyle = .none
-        time.timeStyle = .short
-        let day = DateFormatter()
-        day.locale = locale
-        day.timeZone = zone
-        day.dateStyle = .full
-        day.timeStyle = .none
+        let time = cachedFormatter(key: "tz_t|\(locale.identifier)|\(zone.identifier)") {
+            $0.locale = locale
+            $0.timeZone = zone
+            $0.dateStyle = .none
+            $0.timeStyle = .short
+        }
+        let day = cachedFormatter(key: "tz_d|\(locale.identifier)|\(zone.identifier)") {
+            $0.locale = locale
+            $0.timeZone = zone
+            $0.dateStyle = .full
+            $0.timeStyle = .none
+        }
         let place = zone.identifier.split(separator: "/").last
             .map { $0.replacingOccurrences(of: "_", with: " ") } ?? zone.identifier
         return Result(formatted: time.string(from: now),
@@ -214,17 +233,19 @@ enum CommandBarDates {
     // MARK: - Writing and reading dates
 
     private static func longDate(_ date: Date, locale: Locale) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = locale
-        formatter.dateStyle = .long
-        formatter.timeStyle = .none
+        let formatter = cachedFormatter(key: "long|\(locale.identifier)") {
+            $0.locale = locale
+            $0.dateStyle = .long
+            $0.timeStyle = .none
+        }
         return formatter.string(from: date)
     }
 
     private static func weekday(_ date: Date, locale: Locale) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = locale
-        formatter.setLocalizedDateFormatFromTemplate("EEEE")
+        let formatter = cachedFormatter(key: "wday|\(locale.identifier)") {
+            $0.locale = locale
+            $0.setLocalizedDateFormatFromTemplate("EEEE")
+        }
         return formatter.string(from: date)
     }
 
@@ -235,11 +256,12 @@ enum CommandBarDates {
                                   now: Date,
                                   calendar: Calendar,
                                   locale: Locale) -> Date? {
-        let short = DateFormatter()
-        short.locale = locale
-        short.calendar = calendar
-        short.dateStyle = .short
-        short.timeStyle = .none
+        let short = cachedFormatter(key: "short|\(locale.identifier)|\(calendar.identifier)") {
+            $0.locale = locale
+            $0.calendar = calendar
+            $0.dateStyle = .short
+            $0.timeStyle = .none
+        }
         if let date = short.date(from: written) { return date }
 
         // Without a year the formatter refuses, so the missing year is filled

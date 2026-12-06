@@ -103,6 +103,23 @@ enum TextSnippetSupport {
             .compare(trigger, options: .caseInsensitive) == .orderedSame
     }
 
+    private static let formatterCache: NSCache<NSString, DateFormatter> = {
+        let cache = NSCache<NSString, DateFormatter>()
+        cache.countLimit = 32
+        return cache
+    }()
+
+    private static func cachedFormatter(key: String, configure: (DateFormatter) -> Void) -> DateFormatter {
+        let nsKey = key as NSString
+        if let cached = formatterCache.object(forKey: nsKey) {
+            return cached
+        }
+        let formatter = DateFormatter()
+        configure(formatter)
+        formatterCache.setObject(formatter, forKey: nsKey)
+        return formatter
+    }
+
     /// Replaces the dynamic variables. Unknown {{tags}} pass through
     /// untouched, so a typo stays visible instead of vanishing silently.
     static func expand(_ replacement: String,
@@ -110,14 +127,16 @@ enum TextSnippetSupport {
                        clipboard: String?,
                        locale: Locale = .current) -> String {
         guard replacement.contains("{{") else { return replacement }
-        let dateFormatter = DateFormatter()
-        dateFormatter.locale = locale
-        dateFormatter.dateStyle = .medium
-        dateFormatter.timeStyle = .none
-        let timeFormatter = DateFormatter()
-        timeFormatter.locale = locale
-        timeFormatter.dateStyle = .none
-        timeFormatter.timeStyle = .short
+        let dateFormatter = cachedFormatter(key: "d|\(locale.identifier)") {
+            $0.locale = locale
+            $0.dateStyle = .medium
+            $0.timeStyle = .none
+        }
+        let timeFormatter = cachedFormatter(key: "t|\(locale.identifier)") {
+            $0.locale = locale
+            $0.dateStyle = .none
+            $0.timeStyle = .short
+        }
         let dateText = dateFormatter.string(from: date)
         let timeText = timeFormatter.string(from: date)
         let expanded = replacement
@@ -139,8 +158,6 @@ enum TextSnippetSupport {
                                                 date: Date,
                                                 locale: Locale) -> String {
         guard formattedDatePrefixes.contains(where: text.contains) else { return text }
-        let formatter = DateFormatter()
-        formatter.locale = locale
         var result = ""
         var rest = Substring(text)
         while let start = rest.range(of: "{{") {
@@ -152,7 +169,10 @@ enum TextSnippetSupport {
                 rest = rest[start.upperBound...]
                 continue
             }
-            formatter.dateFormat = pattern
+            let formatter = cachedFormatter(key: "p|\(locale.identifier)|\(pattern)") {
+                $0.locale = locale
+                $0.dateFormat = pattern
+            }
             result += formatter.string(from: date)
             rest = rest[close.upperBound...]
         }

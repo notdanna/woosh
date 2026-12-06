@@ -443,11 +443,9 @@ private struct ClipboardItemIconView: View {
                 .foregroundStyle(Color.secondary.opacity(0.8))
                 .frame(width: 24, height: 28)
         case .image:
-            if let name = entry.imageFile,
-               let thumb = ClipboardImageStore.thumbnail(named: name) {
-                Image(nsImage: thumb)
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
+            if let name = entry.imageFile {
+                ClipboardThumbnailImage(source: .stored(name: name),
+                                        contentMode: .fill)
                     .frame(width: 28, height: 28)
                     .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
                     .overlay(

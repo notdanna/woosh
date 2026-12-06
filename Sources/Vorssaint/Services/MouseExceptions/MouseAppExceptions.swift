@@ -20,14 +20,20 @@ import CoreGraphics
 /// window; with every list empty, which is the normal case, nothing is
 /// resolved at all and the taps cost exactly what they always did.
 ///
-/// Main thread only, like the taps that ask.
+/// The lists are written on the main thread; the taps that ask run on the
+/// pointer thread (`PointerTapRunLoop`), so everything they read is guarded by
+/// `lock` and the AppKit half of resolving is asked on the main thread.
 final class MouseAppExceptions: ObservableObject {
     static let shared = MouseAppExceptions()
+
+    /// Guards the lookups, the source ids and the resolved-app cache: written
+    /// on the main thread, read from the tap callbacks.
+    private let lock = NSLock()
 
     /// The stored lists, as bundle identifiers per feature.
     @Published private(set) var lists: [MouseExceptionScope: [String]] = [:]
 
-    /// The same lists as sets, for the lookups the taps make.
+    /// The same lists as sets, for the lookups the taps make. Under `lock`.
     private var lookups: [MouseExceptionScope: Set<String>] = [:]
     /// True while every list is empty, the fast path out of every question.
     private var allEmpty = true
@@ -44,6 +50,13 @@ final class MouseAppExceptions: ObservableObject {
     private var cachedRegion: CGRect?
     private var cachedPoint: CGPoint = .zero
     private var cachedAt: TimeInterval = -1
+
+    /// Fast PID -> bundle ID and frontmost app cache so `PointerTapRunLoop`
+    /// avoids synchronous `DispatchQueue.main.sync` round trips on mouse moves.
+    private var pidToBundleID: [pid_t: String] = [:]
+    private var frontmostBundleID: String?
+    private var bundleIDByURL: [URL: String] = [:]
+    private var workspaceObservers: [NSObjectProtocol] = []
 
     private static let ownProcessID = Int32(getpid())
 
@@ -62,14 +75,25 @@ final class MouseAppExceptions: ObservableObject {
                 defaults.set(sanitized, forKey: scope.defaultsKey)
             }
             lists[scope] = sanitized
-            lookups[scope] = Set(sanitized)
+            lock.withLock { lookups[scope] = Set(sanitized) }
         }
-        allEmpty = lookups.values.allSatisfy(\.isEmpty)
+        lock.withLock { allEmpty = lookups.values.allSatisfy(\.isEmpty) }
         invalidateCache()
         refreshSourceTracking()
     }
 
     func list(_ scope: MouseExceptionScope) -> [String] { lists[scope] ?? [] }
+
+    /// The lists and source ids a tap needs, copied out under the lock.
+    private func lookup(_ scope: MouseExceptionScope) -> (exceptions: Set<String>, sources: Set<Int32>) {
+        lock.withLock { (lookups[scope] ?? [], sourceProcessIDs[scope] ?? []) }
+    }
+
+    /// AppKit answers on the main thread, since the taps that ask no longer
+    /// run there.
+    private static func onMain<T>(_ work: () -> T) -> T {
+        Thread.isMainThread ? work() : DispatchQueue.main.sync(execute: work)
+    }
 
     func add(_ bundleID: String, to scope: MouseExceptionScope) {
         let bundleID = bundleID.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -92,9 +116,11 @@ final class MouseAppExceptions: ObservableObject {
     func excludesPointerTarget(_ scope: MouseExceptionScope,
                                at point: CGPoint,
                                sourceProcessID: Int64 = 0) -> Bool {
-        guard let exceptions = lookups[scope], !exceptions.isEmpty else { return false }
+        if lock.withLock({ allEmpty }) { return false }
+        let (exceptions, sources) = lookup(scope)
+        guard !exceptions.isEmpty else { return false }
         if let pid = MouseAppExceptionSupport.sourceProcessID(sourceProcessID),
-           sourceProcessIDs[scope]?.contains(pid) == true {
+           sources.contains(pid) {
             return true
         }
         return MouseAppExceptionSupport.isExcepted(pointerBundleID(at: point), exceptions: exceptions)
@@ -108,35 +134,49 @@ final class MouseAppExceptions: ObservableObject {
     func excludesActionTarget(_ scope: MouseExceptionScope,
                               at point: CGPoint,
                               sourceProcessID: Int64 = 0) -> Bool {
-        guard let exceptions = lookups[scope], !exceptions.isEmpty else { return false }
+        if lock.withLock({ allEmpty }) { return false }
+        let (exceptions, sources) = lookup(scope)
+        guard !exceptions.isEmpty else { return false }
         if let pid = MouseAppExceptionSupport.sourceProcessID(sourceProcessID),
-           sourceProcessIDs[scope]?.contains(pid) == true {
+           sources.contains(pid) {
             return true
         }
         if MouseAppExceptionSupport.isExcepted(pointerBundleID(at: point), exceptions: exceptions) {
             return true
         }
-        return MouseAppExceptionSupport.isExcepted(NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
-                                                  exceptions: exceptions)
+        let cachedFrontmost = lock.withLock { frontmostBundleID }
+        let frontmost = cachedFrontmost ?? Self.onMain {
+            let id = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+            if let id { self.lock.withLock { self.frontmostBundleID = id } }
+            return id
+        }
+        return MouseAppExceptionSupport.isExcepted(frontmost, exceptions: exceptions)
     }
 
     /// Services that intercept wheel events call this with their tap lifecycle.
     /// With every such feature off, unavailable or carrying an empty list, no
     /// workspace observer or source cache remains alive.
     func setSourceTracking(_ active: Bool, for scope: MouseExceptionScope) {
-        if active {
-            trackedSourceScopes.insert(scope)
-        } else {
-            trackedSourceScopes.remove(scope)
+        lock.withLock {
+            if active {
+                trackedSourceScopes.insert(scope)
+            } else {
+                trackedSourceScopes.remove(scope)
+            }
         }
         refreshSourceTracking()
     }
 
     private func refreshSourceTracking() {
-        let shouldTrack = trackedSourceScopes.contains {
-            lookups[$0]?.isEmpty == false
+        let (shouldTrackSources, hasAnyRules) = lock.withLock {
+            (trackedSourceScopes.contains { lookups[$0]?.isEmpty == false }, !allEmpty)
         }
-        guard shouldTrack else {
+        if hasAnyRules {
+            installWorkspaceObserversIfNeeded()
+        } else {
+            removeWorkspaceObservers()
+        }
+        guard shouldTrackSources else {
             stopSourceTracking()
             return
         }
@@ -151,30 +191,102 @@ final class MouseAppExceptions: ObservableObject {
         }
     }
 
+    private func installWorkspaceObserversIfNeeded() {
+        guard workspaceObservers.isEmpty else { return }
+        let seedApps = Self.onMain {
+            (apps: NSWorkspace.shared.runningApplications,
+             front: NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
+        }
+        var pidMap: [pid_t: String] = [:]
+        for app in seedApps.apps {
+            if let id = app.bundleIdentifier {
+                pidMap[app.processIdentifier] = id
+            }
+        }
+        lock.withLock {
+            pidToBundleID = pidMap
+            frontmostBundleID = seedApps.front
+        }
+        let center = NSWorkspace.shared.notificationCenter
+        workspaceObservers = [
+            center.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
+                               object: nil, queue: .main) { [weak self] note in
+                guard let self,
+                      let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                else { return }
+                let pid = app.processIdentifier
+                let bundleID = app.bundleIdentifier
+                self.lock.withLock {
+                    self.frontmostBundleID = bundleID
+                    if let bundleID { self.pidToBundleID[pid] = bundleID }
+                }
+            },
+            center.addObserver(forName: NSWorkspace.didLaunchApplicationNotification,
+                               object: nil, queue: .main) { [weak self] note in
+                guard let self,
+                      let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                      let bundleID = app.bundleIdentifier else { return }
+                let pid = app.processIdentifier
+                self.lock.withLock { self.pidToBundleID[pid] = bundleID }
+            },
+            center.addObserver(forName: NSWorkspace.didTerminateApplicationNotification,
+                               object: nil, queue: .main) { [weak self] note in
+                guard let self,
+                      let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                else { return }
+                let pid = app.processIdentifier
+                self.lock.withLock { _ = self.pidToBundleID.removeValue(forKey: pid) }
+            }
+        ]
+    }
+
+    private func removeWorkspaceObservers() {
+        let center = NSWorkspace.shared.notificationCenter
+        for observer in workspaceObservers { center.removeObserver(observer) }
+        workspaceObservers.removeAll()
+        lock.withLock {
+            pidToBundleID.removeAll(keepingCapacity: false)
+            frontmostBundleID = nil
+        }
+    }
+
     private func stopSourceTracking() {
         runningApplicationsObservation?.invalidate()
         runningApplicationsObservation = nil
-        sourceProcessIDs.removeAll(keepingCapacity: false)
+        lock.withLock { sourceProcessIDs.removeAll(keepingCapacity: false) }
     }
 
     private func rebuildSourceProcesses(_ applications: [NSRunningApplication]) {
-        sourceProcessIDs.removeAll(keepingCapacity: true)
+        var rebuilt: [MouseExceptionScope: Set<Int32>] = [:]
+        var pidMap: [pid_t: String] = [:]
+        var cachedURLs = lock.withLock { bundleIDByURL }
+        if cachedURLs.count > 512 { cachedURLs.removeAll(keepingCapacity: true) }
+        let (scopes, exceptionsByScope) = lock.withLock { (trackedSourceScopes, lookups) }
         for app in applications {
-            let bundleIDs = sourceBundleIdentifiers(for: app)
+            if let id = app.bundleIdentifier {
+                pidMap[app.processIdentifier] = id
+            }
+            let bundleIDs = sourceBundleIdentifiers(for: app, cache: &cachedURLs)
             guard !bundleIDs.isEmpty else { continue }
-            for scope in trackedSourceScopes {
-                guard let exceptions = lookups[scope],
+            for scope in scopes {
+                guard let exceptions = exceptionsByScope[scope],
                       MouseAppExceptionSupport.isExcepted(bundleIDs,
                                                           exceptions: exceptions) else { continue }
-                sourceProcessIDs[scope, default: []].insert(app.processIdentifier)
+                rebuilt[scope, default: []].insert(app.processIdentifier)
             }
+        }
+        lock.withLock {
+            sourceProcessIDs = rebuilt
+            bundleIDByURL = cachedURLs
+            for (pid, id) in pidMap { pidToBundleID[pid] = id }
         }
     }
 
     /// Helpers bundled inside a selected app inherit its exception. This uses
     /// only public bundle URLs and runs on launch or preference changes, never
     /// in the wheel callback.
-    private func sourceBundleIdentifiers(for app: NSRunningApplication) -> [String] {
+    private func sourceBundleIdentifiers(for app: NSRunningApplication,
+                                         cache: inout [URL: String]) -> [String] {
         var identifiers: [String] = []
         if let bundleID = app.bundleIdentifier {
             identifiers.append(bundleID)
@@ -182,10 +294,18 @@ final class MouseAppExceptions: ObservableObject {
 
         var url = (app.bundleURL ?? app.executableURL)?.standardizedFileURL
         while let candidate = url, candidate.path != "/" {
-            if candidate.pathExtension.caseInsensitiveCompare("app") == .orderedSame,
-               let bundleID = Bundle(url: candidate)?.bundleIdentifier,
-               !identifiers.contains(bundleID) {
-                identifiers.append(bundleID)
+            if candidate.pathExtension.caseInsensitiveCompare("app") == .orderedSame {
+                let bundleID: String?
+                if let cached = cache[candidate] {
+                    bundleID = cached.isEmpty ? nil : cached
+                } else {
+                    let resolved = Bundle(url: candidate)?.bundleIdentifier
+                    cache[candidate] = resolved ?? ""
+                    bundleID = resolved
+                }
+                if let bundleID, !identifiers.contains(bundleID) {
+                    identifiers.append(bundleID)
+                }
             }
             let parent = candidate.deletingLastPathComponent()
             guard parent != candidate else { break }
@@ -199,36 +319,63 @@ final class MouseAppExceptions: ObservableObject {
     /// The app that owns the window under the pointer, falling back to the
     /// app in front when the pointer is over none.
     private func pointerBundleID(at point: CGPoint) -> String? {
-        guard !allEmpty else { return nil }
         let now = ProcessInfo.processInfo.systemUptime
-        if MouseAppExceptionSupport.cacheHolds(region: cachedRegion,
-                                               resolvedPoint: cachedPoint,
-                                               resolvedAt: cachedAt,
-                                               point: point,
-                                               now: now) {
-            return cachedBundleID
+        // The cache answers under the lock; resolving happens outside it,
+        // since fallback resolution ends up on the main thread.
+        let answer = lock.withLock { () -> (settled: Bool, identity: String?) in
+            guard !allEmpty else { return (true, nil) }
+            guard MouseAppExceptionSupport.cacheHolds(region: cachedRegion,
+                                                      resolvedPoint: cachedPoint,
+                                                      resolvedAt: cachedAt,
+                                                      point: point,
+                                                      now: now) else { return (false, nil) }
+            return (true, cachedBundleID)
         }
+        if answer.settled { return answer.identity }
 
         let window = MouseAppExceptionSupport.pointerWindow(in: Self.onScreenWindows(),
                                                             at: point,
                                                             ownProcessID: Self.ownProcessID)
         let bundleID: String?
         if let window {
-            bundleID = NSRunningApplication(processIdentifier: window.processID)?.bundleIdentifier
+            if let cached = lock.withLock({ pidToBundleID[window.processID] }) {
+                bundleID = cached
+            } else {
+                let resolved = Self.onMain {
+                    NSRunningApplication(processIdentifier: window.processID)?.bundleIdentifier
+                }
+                if let resolved {
+                    lock.withLock { pidToBundleID[window.processID] = resolved }
+                }
+                bundleID = resolved
+            }
         } else {
-            bundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+            let cachedFront = lock.withLock { frontmostBundleID }
+            if let cachedFront {
+                bundleID = cachedFront
+            } else {
+                let resolved = Self.onMain { NSWorkspace.shared.frontmostApplication?.bundleIdentifier }
+                if let resolved {
+                    lock.withLock { frontmostBundleID = resolved }
+                }
+                bundleID = resolved
+            }
         }
-        cachedBundleID = bundleID
-        cachedRegion = window?.frame
-        cachedPoint = point
-        cachedAt = now
+        lock.withLock {
+            cachedBundleID = bundleID
+            cachedRegion = window?.frame
+            cachedPoint = point
+            cachedAt = now
+        }
         return bundleID
     }
 
     private func invalidateCache() {
-        cachedBundleID = nil
-        cachedRegion = nil
-        cachedAt = -1
+        lock.withLock {
+            cachedBundleID = nil
+            cachedRegion = nil
+            cachedAt = -1
+        }
     }
 
     /// The on-screen windows, front to back, without the desktop and its

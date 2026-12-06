@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Vorssaint
 
 import CoreGraphics
+import Darwin
 import Foundation
 
 enum WindowLayoutTargetCapability: Equatable {
@@ -581,6 +582,16 @@ struct WindowLayoutFrame: Equatable {
             && abs(size.width - other.size.width) <= tolerance
             && abs(size.height - other.size.height) <= tolerance
     }
+}
+
+/// Process start time in seconds since reference date, queried directly from the
+/// kernel without LaunchServices IPC (which can stall when its cache is stale).
+func WindowLayoutProcessStartTime(of pid: pid_t) -> TimeInterval? {
+    var info = proc_bsdinfo()
+    let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+    guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
+    let unixSeconds = TimeInterval(info.pbi_start_tvsec) + TimeInterval(info.pbi_start_tvusec) / 1_000_000
+    return unixSeconds - Date.timeIntervalBetween1970AndReferenceDate
 }
 
 struct WindowLayoutWindowKey: Hashable {

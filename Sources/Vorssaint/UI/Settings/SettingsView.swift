@@ -158,8 +158,10 @@ struct GeneralSettings: View {
     @ObservedObject private var appearance = AppAppearanceController.shared
     @ObservedObject private var features = FeatureRuntime.shared
     @ObservedObject private var hotkeys = HotkeyManager.shared
-    @State private var launchAtLogin = LaunchAtLogin.isEnabled
+    @State private var launchAtLogin = UserDefaults.standard.bool(forKey: DefaultsKey.launchAtLoginWanted)
     @State private var loginError: String?
+    @State private var loginPending = false
+    @State private var loginRefreshID = UUID()
     @AppStorage(DefaultsKey.hotkeyEnabled) private var hotkeyEnabled = true
     @AppStorage(DefaultsKey.musicBlockEnabled) private var musicBlockEnabled = false
     @AppStorage(DefaultsKey.musicBlockReplacementPath) private var musicBlockReplacementPath = ""
@@ -167,20 +169,43 @@ struct GeneralSettings: View {
     private var appearanceStrings: AppearanceStrings { FeatureStrings.appearance(l10n.language) }
     private var feedbackStrings: FeedbackStrings { FeatureStrings.feedback(l10n.language) }
 
+    private func refreshLaunchAtLogin() {
+        let requestID = UUID()
+        loginRefreshID = requestID
+        LaunchAtLogin.refresh { enabled in
+            guard loginRefreshID == requestID else { return }
+            launchAtLogin = enabled
+            loginError = nil
+            loginPending = false
+        }
+    }
+
+    private func setLaunchAtLogin(_ enabled: Bool) {
+        let requestID = UUID()
+        loginRefreshID = requestID
+        launchAtLogin = enabled
+        loginError = nil
+        loginPending = true
+        LaunchAtLogin.setEnabled(enabled) { current, error in
+            guard loginRefreshID == requestID else { return }
+            launchAtLogin = current
+            loginError = error?.localizedDescription
+            loginPending = false
+        }
+    }
+
     var body: some View {
         Form {
             Section {
-                Toggle(l10n.s.launchAtLogin, isOn: $launchAtLogin)
-                    .onChange(of: launchAtLogin) { _, enabled in
-                        do {
-                            try LaunchAtLogin.setEnabled(enabled)
-                            loginError = nil
-                        } catch {
-                            loginError = error.localizedDescription
-                            launchAtLogin = LaunchAtLogin.isEnabled
-                        }
-                    }
-                    .onAppear { launchAtLogin = LaunchAtLogin.isEnabled }
+                HStack {
+                    Toggle(l10n.s.launchAtLogin, isOn: Binding(
+                        get: { launchAtLogin },
+                        set: { setLaunchAtLogin($0) }
+                    ))
+                    .disabled(loginPending)
+                    if loginPending { ProgressView().controlSize(.small) }
+                }
+                .onAppear { refreshLaunchAtLogin() }
                 if let loginError {
                     Text(loginError)
                         .font(.caption)
@@ -375,11 +400,15 @@ struct UpdatesView: View {
         }
     }
 
+    private static let shortDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .short
+        formatter.timeStyle = .short
+        return formatter
+    }()
+
     private static func format(_ date: Date) -> String {
-        let f = DateFormatter()
-        f.dateStyle = .short
-        f.timeStyle = .short
-        return f.string(from: date)
+        shortDateFormatter.string(from: date)
     }
 }
 
@@ -809,7 +838,10 @@ struct MouseSettings: View {
     private var smoothScrollStepBinding: Binding<Double> {
         Binding(
             get: { Double(SmoothScrollSupport.sanitizedStep(smoothScrollStep)) },
-            set: { smoothScrollStep = Int($0) }
+            set: {
+                smoothScrollStep = Int($0)
+                SmoothScrollService.shared.preferencesDidChange()
+            }
         )
     }
 

@@ -12,6 +12,7 @@ final class MonitorAlertService {
     private var cancellables = Set<AnyCancellable>()
     private var cpuUsageGate = SustainedAlertGate()
     private var cpuTemperatureGate = SustainedAlertGate()
+    private var diskAlertHistory: [String: (repeatAfter: Date, wasCritical: Bool)] = [:]
     private var lastSent: [MonitorAlertKind: Date] = [:]
 
     private init() {}
@@ -93,7 +94,8 @@ final class MonitorAlertService {
         if alertOn(DefaultsKey.monitorAlertDisk, .monitorDisk),
            let disk = lowDisk(from: snapshot, defaults: defaults) {
             let body = String(format: strings.diskBodyFormat, disk.name, disk.threshold)
-            send(.disk, title: strings.diskTitle, body: body)
+            lastSent[.disk] = Date()
+            Notifier.post(title: strings.diskTitle, body: body)
         }
 
         if alertOn(DefaultsKey.monitorAlertBattery, .monitorPower),
@@ -122,12 +124,27 @@ final class MonitorAlertService {
         let threshold = Defaults.sanitizedPercent(defaults.integer(forKey: DefaultsKey.monitorAlertDiskFreePercent),
                                                   fallback: 10,
                                                   range: 5...30)
+        let now = Date()
+        diskAlertHistory = diskAlertHistory.filter { $0.value.repeatAfter > now }
+        let limit = Double(threshold)
         guard let device = snapshot.disk?.devices.first(where: { device in
             guard device.totalBytes >= 10_000_000_000 else { return false }
             let freePercent = Double(device.freeBytes) / Double(device.totalBytes) * 100.0
-            return freePercent < Double(threshold)
+            guard freePercent < limit else { return false }
+            let volumeID = device.mountPath
+            let critical = freePercent < limit / 2.0
+            if let previous = diskAlertHistory[volumeID],
+               now < previous.repeatAfter,
+               (!critical || previous.wasCritical) {
+                return false
+            }
+            diskAlertHistory[volumeID] = (repeatAfter: now.addingTimeInterval(6 * 60 * 60),
+                                          wasCritical: critical)
+            return true
         }) else { return nil }
-        return (device.name, threshold)
+        let freePercent = Double(device.freeBytes) / Double(device.totalBytes) * 100.0
+        let critical = freePercent < limit / 2.0
+        return (device.name, critical ? max(1, threshold / 2) : threshold)
     }
 
     private func evaluateCPUTemperature(_ snapshot: SystemSnapshot,

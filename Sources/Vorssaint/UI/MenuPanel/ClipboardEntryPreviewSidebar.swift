@@ -115,11 +115,9 @@ struct ClipboardEntryPreviewSidebar: View {
     @ViewBuilder
     private func imagePreview(_ entry: ClipboardHistoryEntry) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let name = entry.imageFile,
-               let image = ClipboardImageStore.thumbnail(named: name) {
-                Image(nsImage: image)
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
+            if let name = entry.imageFile {
+                ClipboardThumbnailImage(source: .stored(name: name),
+                                        aspectRatio: entry.imageAspectRatio)
                     .frame(maxWidth: .infinity)
                     .clipShape(RoundedRectangle(cornerRadius: PanelRadius.control, style: .continuous))
             }

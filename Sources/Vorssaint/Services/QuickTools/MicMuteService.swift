@@ -31,6 +31,14 @@ final class MicMuteService: ObservableObject {
     /// A sweep that finished after a newer one started must not publish what
     /// it saw.
     private var applyGeneration = 0
+    /// Core Audio may call from multiple threads. A burst only needs one
+    /// handoff to main, and all sweeps are still serialized on halQueue.
+    private let callbackLock = NSLock()
+    private var callbackQueued = false
+    /// Main thread. While a sweep is outstanding, keep one follow-up for
+    /// changes it may already have read past.
+    private var applyInFlight = false
+    private var reapplyPending = false
 
     private init() {
         hotkey.onPress = { [weak self] in self?.toggle() }
@@ -44,8 +52,28 @@ final class MicMuteService: ObservableObject {
     private static let listenerCallback: AudioObjectPropertyListenerProc = { _, _, _, client in
         guard let client else { return noErr }
         let service = Unmanaged<MicMuteService>.fromOpaque(client).takeUnretainedValue()
-        DispatchQueue.main.async { service.reapplyIfNeeded() }
+        service.scheduleReapply()
         return noErr
+    }
+
+    private func scheduleReapply() {
+        let needsHandoff = callbackLock.withLock {
+            if callbackQueued { return false }
+            callbackQueued = true
+            return true
+        }
+        guard needsHandoff else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let pending = self.callbackLock.withLock {
+                let pending = self.callbackQueued
+                self.callbackQueued = false
+                return pending
+            }
+            if pending && !self.installedListeners.isEmpty {
+                self.reapplyIfNeeded()
+            }
+        }
     }
 
     /// Unretained is safe here and only here: this is a single instance that
@@ -118,6 +146,8 @@ final class MicMuteService: ObservableObject {
         // Any sweep still in flight loses its right to publish, and this one
         // runs behind it on the same serial queue.
         applyGeneration += 1
+        applyInFlight = false
+        reapplyPending = false
         let outcome = halQueue.sync {
             Self.applyToDevices(muted: false,
                                 savedVolumes: savedVolumes,
@@ -129,12 +159,17 @@ final class MicMuteService: ObservableObject {
         defaults.set(outcome.mutedDevices, forKey: DefaultsKey.micMuteMutedDevices)
         isMuted = false
         removeListeners()
+        callbackLock.withLock { callbackQueued = false }
     }
 
     /// Silently re-asserts the persisted state; used when the set of input
     /// devices, or the default one, changes underneath us.
     private func reapplyIfNeeded() {
         guard UserDefaults.standard.bool(forKey: DefaultsKey.micMuteActive) else { return }
+        if applyInFlight {
+            reapplyPending = true
+            return
+        }
         apply(muted: true, announce: false)
     }
 
@@ -148,6 +183,8 @@ final class MicMuteService: ObservableObject {
         let mutedDevices = defaults.stringArray(forKey: DefaultsKey.micMuteMutedDevices)
         let legacyVolume = defaults.double(forKey: DefaultsKey.micMuteSavedVolume)
 
+        applyInFlight = true
+        reapplyPending = false
         applyGeneration += 1
         let generation = applyGeneration
         halQueue.async { [weak self] in
@@ -165,13 +202,29 @@ final class MicMuteService: ObservableObject {
     private func finish(_ outcome: MuteOutcome, muted: Bool, announce: Bool, generation: Int) {
         // A sweep that reached nothing leaves the recorded state alone: it is
         // what a later unmute needs to put every level back.
-        guard generation == applyGeneration, outcome.applied else { return }
+        guard generation == applyGeneration else { return }
+        applyInFlight = false
+        defer {
+            if reapplyPending {
+                reapplyPending = false
+                reapplyIfNeeded()
+            }
+        }
+        guard outcome.applied else { return }
         let defaults = UserDefaults.standard
-        defaults.set(outcome.savedVolumes, forKey: DefaultsKey.micMuteSavedVolumes)
-        defaults.set(outcome.mutedDevices, forKey: DefaultsKey.micMuteMutedDevices)
+        let existingSavedVolumes = defaults.dictionary(forKey: DefaultsKey.micMuteSavedVolumes) as? [String: Double]
+        if existingSavedVolumes != outcome.savedVolumes {
+            defaults.set(outcome.savedVolumes, forKey: DefaultsKey.micMuteSavedVolumes)
+        }
+        let existingMutedDevices = defaults.stringArray(forKey: DefaultsKey.micMuteMutedDevices)
+        if existingMutedDevices != outcome.mutedDevices {
+            defaults.set(outcome.mutedDevices, forKey: DefaultsKey.micMuteMutedDevices)
+        }
 
         if isMuted != muted { isMuted = muted }
-        defaults.set(muted, forKey: DefaultsKey.micMuteActive)
+        if defaults.bool(forKey: DefaultsKey.micMuteActive) != muted {
+            defaults.set(muted, forKey: DefaultsKey.micMuteActive)
+        }
         syncListeners()
         guard announce else { return }
         QuickToolHUD.show(icon: muted ? "mic.slash.fill" : "mic.fill",

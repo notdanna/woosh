@@ -10,6 +10,12 @@ import ServiceManagement
 /// registration never drift apart. `LaunchAtLoginSupport` explains why the
 /// system record alone cannot be trusted across relaunches.
 enum LaunchAtLogin {
+    /// Service Management can stall while answering, so every read and
+    /// change runs here, off the main thread. The queue is serial, so a change
+    /// made in Settings always runs after the startup repair.
+    private static let operationQueue = DispatchQueue(
+        label: "com.woosh.utils.launch-at-login", qos: .userInitiated)
+
     /// What the system will actually do at the next login.
     static var isEnabled: Bool { SMAppService.mainApp.status == .enabled }
 
@@ -19,7 +25,37 @@ enum LaunchAtLogin {
         var errorDescription: String? { L10n.shared.s.launchAtLoginNeedsApplications }
     }
 
+    /// Reads the current registration once any repair or change queued before
+    /// it is done, and answers on the main thread.
+    static func refresh(_ completion: @escaping (Bool) -> Void) {
+        operationQueue.async {
+            let current = isEnabled
+            DispatchQueue.main.async { completion(current) }
+        }
+    }
+
+    /// Applies the requested launch-at-login state off the main thread and
+    /// delivers the resulting registration state and optional error on main.
+    static func setEnabled(_ enabled: Bool,
+                           completion: @escaping (Bool, Error?) -> Void) {
+        operationQueue.async {
+            let failure: Error?
+            do {
+                try setEnabledNow(enabled)
+                failure = nil
+            } catch {
+                failure = error
+            }
+            let current = isEnabled
+            DispatchQueue.main.async { completion(current, failure) }
+        }
+    }
+
     static func setEnabled(_ enabled: Bool) throws {
+        try setEnabledNow(enabled)
+    }
+
+    private static func setEnabledNow(_ enabled: Bool) throws {
         if enabled, locationIsUnstable { throw UnstableLocationError() }
         UserDefaults.standard.set(enabled, forKey: DefaultsKey.launchAtLoginWanted)
         do {
@@ -46,6 +82,10 @@ enum LaunchAtLogin {
     /// Redoes a registration the system lost and adopts an enable made in
     /// the system's own settings. Called once at startup.
     static func repairAtStartup() {
+        operationQueue.async { repairNow() }
+    }
+
+    private static func repairNow() {
         let defaults = UserDefaults.standard
         switch LaunchAtLoginSupport.startupAction(
             wanted: defaults.bool(forKey: DefaultsKey.launchAtLoginWanted),

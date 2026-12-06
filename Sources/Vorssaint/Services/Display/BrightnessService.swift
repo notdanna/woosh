@@ -563,18 +563,22 @@ final class BrightnessService: ObservableObject {
         }
     }
 
+    /// Launch creates the service for recovery only when the saved list contains
+    /// a valid display ID, even if display controls are no longer installed.
+    static var hasDisplaysToRestore: Bool {
+        BrightnessSupport.hasDisplaysToRestore(
+            stored: UserDefaults.standard.array(forKey: DefaultsKey.displaysSwitchedOff) as? [Int])
+    }
+
     /// Switches back on anything a previous run left off. Called at startup,
     /// before any display work, so a screen is never stranded between runs.
     func restoreDisplaysLeftOff() {
         let stored = UserDefaults.standard.array(forKey: DefaultsKey.displaysSwitchedOff) as? [Int] ?? []
-        guard !stored.isEmpty else { return }
+        guard BrightnessSupport.hasDisplaysToRestore(stored: stored) else { return }
         guard DisplayConfigurationBridge.configureEnabled != nil else { return }
         workQueue.async {
             for id in stored {
-                // The list is plain numbers on disk and can arrive edited or
-                // imported, so anything that is not a display number is
-                // skipped rather than converted.
-                guard let displayID = CGDirectDisplayID(exactly: id) else { continue }
+                guard let displayID = BrightnessSupport.restorableDisplayID(id) else { continue }
                 guard Self.configureDisplay(displayID, enabled: true) else { continue }
                 Self.forgetDisplaySwitchedOff(displayID)
             }

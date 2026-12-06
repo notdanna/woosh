@@ -27,6 +27,7 @@ final class DockPreviewService: ObservableObject {
     private var settingsTimer: Timer?
     private var pendingHover: PendingHover?
     private var pendingHide: DispatchWorkItem?
+    private var previewCaptureTask: Task<Void, Never>?
     private var lastAXMousePoint: CGPoint?
     private var lastAppKitMousePoint: CGPoint?
     private var panel: NSPanel?
@@ -291,7 +292,9 @@ final class DockPreviewService: ObservableObject {
     /// switch re-confirmations read these) — everything else falls through to
     /// the full handler.
     private func discardFarMouseMove(axPoint: CGPoint) -> Bool {
-        guard isRunning, !isVisible, pendingHover == nil else { return false }
+        // Nothing checks whether the tap is running: the only caller is the tap
+        // callback, which cannot run unless it is.
+        guard !isVisible, pendingHover == nil else { return false }
         let point = appKitPoint(fromAX: axPoint)
         guard !isNearDock(point) else { return false }
         lastAXMousePoint = axPoint
@@ -524,7 +527,8 @@ final class DockPreviewService: ObservableObject {
         })
         selectedWindowID = nil
 
-        WindowPreviewProvider.shared.refreshPreviews(for: list, maxPixelSize: 420 * PreviewSizing.scale) { [weak self] windowID, image in
+        previewCaptureTask?.cancel()
+        previewCaptureTask = WindowPreviewProvider.shared.refreshPreviews(for: list, maxPixelSize: 420 * PreviewSizing.scale) { [weak self] windowID, image in
             guard let self, self.isVisible, self.windows.contains(where: { $0.previewWindowID == windowID }) else { return }
             self.previews[windowID] = image
         }
@@ -536,6 +540,8 @@ final class DockPreviewService: ObservableObject {
     private func endSession() {
         cancelPendingHover()
         cancelPendingHide()
+        previewCaptureTask?.cancel()
+        previewCaptureTask = nil
         WindowPreviewProvider.shared.cancel()
         tearDownVisuals()
         isPinned = false
@@ -834,11 +840,7 @@ final class DockPreviewService: ObservableObject {
               let dockPID = dockProcessID()
         else { return nil }
 
-        let system = AXUIElementCreateSystemWide()
-        var rawElement: AXUIElement?
-        guard AXUIElementCopyElementAtPosition(system, Float(axPoint.x), Float(axPoint.y), &rawElement) == .success,
-              let element = rawElement
-        else { return nil }
+        guard let element = dockElement(at: axPoint, dockPID: dockPID) else { return nil }
 
         for candidate in elementAndParents(from: element) {
             guard pid(of: candidate) == dockPID,
@@ -848,6 +850,20 @@ final class DockPreviewService: ObservableObject {
             return DockHit(app: app, iconFrame: frame, preferences: preferences)
         }
         return nil
+    }
+
+    /// The Dock element under the pointer, asked of the Dock alone. The
+    /// system-wide element would ask whichever app owns the window there, and
+    /// the Dock strip's ownership margin reaches over the windows beside it,
+    /// so a hung app next to the Dock stalled the main thread on every move
+    /// until Accessibility gave up on it (issue #3208).
+    private func dockElement(at axPoint: CGPoint, dockPID: pid_t) -> AXUIElement? {
+        let dock = AXUIElementCreateApplication(dockPID)
+        AXUIElementSetMessagingTimeout(dock, DockPreviewSupport.dockHitTimeout)
+        var element: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(dock, Float(axPoint.x), Float(axPoint.y),
+                                               &element) == .success else { return nil }
+        return element
     }
 
     private func runningApplication(forDockElement element: AXUIElement) -> NSRunningApplication? {
@@ -905,9 +921,8 @@ final class DockPreviewService: ObservableObject {
            NSRunningApplication(processIdentifier: dockPIDCache)?.isTerminated == false {
             return dockPIDCache
         }
-        let pid = NSWorkspace.shared.runningApplications.first {
-            $0.bundleIdentifier == "com.apple.dock"
-        }?.processIdentifier
+        let pid = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock")
+            .first?.processIdentifier
         dockPIDCache = pid
         return pid
     }
@@ -1125,6 +1140,7 @@ final class DockPreviewPinnedPanel: ObservableObject, Identifiable {
     private let appPID: pid_t
     private let onClose: (UUID) -> Void
     private let previewProvider = WindowPreviewProvider()
+    private var previewCaptureTask: Task<Void, Never>?
     private var refreshTimer: Timer?
     private var pendingMinimizeConfirmations: [CGWindowID: UUID] = [:]
 
@@ -1146,6 +1162,7 @@ final class DockPreviewPinnedPanel: ObservableObject, Identifiable {
     deinit {
         refreshTimer?.invalidate()
         pendingMinimizeConfirmations.removeAll()
+        previewCaptureTask?.cancel()
         previewProvider.cancel()
     }
 
@@ -1196,6 +1213,8 @@ final class DockPreviewPinnedPanel: ObservableObject, Identifiable {
     func closePreviewPanel() {
         refreshTimer?.invalidate()
         pendingMinimizeConfirmations.removeAll()
+        previewCaptureTask?.cancel()
+        previewCaptureTask = nil
         previewProvider.cancel()
         onClose(id)
     }
@@ -1273,6 +1292,7 @@ final class DockPreviewPinnedPanel: ObservableObject, Identifiable {
         let timer = Timer(timeInterval: Self.refreshInterval, repeats: true) { [weak self] _ in
             self?.refreshWindows()
         }
+        timer.tolerance = 0.2
         RunLoop.main.add(timer, forMode: .common)
         refreshTimer = timer
     }
@@ -1324,7 +1344,8 @@ final class DockPreviewPinnedPanel: ObservableObject, Identifiable {
                                         missingPreview: Bool) {
         guard windowIDsChanged || missingPreview else { return }
 
-        previewProvider.refreshPreviews(for: items, maxPixelSize: 420 * PreviewSizing.scale) { [weak self] windowID, image in
+        previewCaptureTask?.cancel()
+        previewCaptureTask = previewProvider.refreshPreviews(for: items, maxPixelSize: 420 * PreviewSizing.scale) { [weak self] windowID, image in
             guard let self, self.windows.contains(where: { $0.previewWindowID == windowID }) else { return }
             self.previews[windowID] = image
         }

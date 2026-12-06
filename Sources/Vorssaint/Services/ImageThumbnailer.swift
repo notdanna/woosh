@@ -2,28 +2,18 @@
 // Copyright (C) 2026 Vorssaint
 
 import AppKit
-import ImageIO
 
 enum ImageThumbnailer {
     static let defaultPointSize: CGFloat = 20
 
     static func thumbnail(for url: URL, pointSize: CGFloat = defaultPointSize) -> NSImage? {
-        let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions) else { return nil }
-
-        let maxPixelSize = pixelSize(for: pointSize)
-        let options = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
-        ] as CFDictionary
-
-        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else { return nil }
+        guard let thumbnail = Downsampler.thumbnail(
+            at: url, maxPixelSize: CGFloat(pixelSize(for: pointSize))
+        ) else { return nil }
         let scale = backingScale
-        let size = NSSize(width: CGFloat(cgImage.width) / scale,
-                          height: CGFloat(cgImage.height) / scale)
-        return NSImage(cgImage: cgImage, size: size)
+        return NSImage(cgImage: thumbnail.cgImage,
+                       size: NSSize(width: CGFloat(thumbnail.cgImage.width) / scale,
+                                    height: CGFloat(thumbnail.cgImage.height) / scale))
     }
 
     static func thumbnail(for image: NSImage, pointSize: CGFloat = defaultPointSize) -> NSImage? {

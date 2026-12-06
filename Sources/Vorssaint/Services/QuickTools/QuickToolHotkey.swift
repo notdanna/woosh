@@ -15,6 +15,7 @@ final class QuickToolHotkey {
     private var hotKeyRef: EventHotKeyRef?
     private var registeredShortcut: GlobalShortcut?
     var onPress: (() -> Void)?
+    var isRegistered: Bool { hotKeyRef != nil }
 
     init(id: UInt32) {
         hotKeyID = id

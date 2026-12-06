@@ -96,11 +96,19 @@ enum ScreenshotSharingSupport {
                                      deleteToken: response.deleteToken)
     }
 
-    static func expirationDate(_ value: String) -> Date? {
+    private static let fractionalISOFormatter: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = formatter.date(from: value) { return date }
+        return formatter
+    }()
+
+    private static let internetISOFormatter: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime]
-        return formatter.date(from: value)
+        return formatter
+    }()
+
+    static func expirationDate(_ value: String) -> Date? {
+        fractionalISOFormatter.date(from: value) ?? internetISOFormatter.date(from: value)
     }
 }

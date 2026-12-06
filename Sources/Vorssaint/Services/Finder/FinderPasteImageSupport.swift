@@ -18,12 +18,26 @@ enum FinderPasteImageSupport {
         }
     }
 
+    private static let fileNameFormatters: NSCache<NSString, DateFormatter> = {
+        let cache = NSCache<NSString, DateFormatter>()
+        cache.countLimit = 8
+        return cache
+    }()
+
     static func fileName(for date: Date, timeZone: TimeZone = .current) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.timeZone = timeZone
-        formatter.dateFormat = "'Pasted_Image_'yyyyMMdd_HHmmss'.png'"
+        let key = timeZone.identifier as NSString
+        let formatter: DateFormatter
+        if let cached = fileNameFormatters.object(forKey: key) {
+            formatter = cached
+        } else {
+            let created = DateFormatter()
+            created.locale = Locale(identifier: "en_US_POSIX")
+            created.calendar = Calendar(identifier: .gregorian)
+            created.timeZone = timeZone
+            created.dateFormat = "'Pasted_Image_'yyyyMMdd_HHmmss'.png'"
+            fileNameFormatters.setObject(created, forKey: key)
+            formatter = created
+        }
         return formatter.string(from: date)
     }
 }
