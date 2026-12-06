@@ -67,7 +67,7 @@ final class OneThingPanelController: ObservableObject {
     private func ensurePanel() -> KeyableOneThingPanel {
         if let panel { return panel }
         let p = KeyableOneThingPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 380, height: 160),
+            contentRect: NSRect(x: 0, y: 0, width: 360, height: 42),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -89,7 +89,7 @@ final class OneThingPanelController: ObservableObject {
     }
 
     private func positionPanel(_ p: NSPanel, statusItem: NSStatusItem?) {
-        let size = NSSize(width: 380, height: 160)
+        let size = NSSize(width: 360, height: 42)
         p.setContentSize(size)
 
         let screen = NSScreen.main ?? NSScreen.screens.first ?? NSScreen()
@@ -122,17 +122,6 @@ final class OneThingPanelController: ObservableObject {
             if event.keyCode == 53 { // Escape
                 self.close()
                 return nil
-            }
-
-            // If an active task is visible and not in "typing next task" mode:
-            // Space or Enter completes task immediately
-            let hasActiveTask = (OneThingService.shared.activeTask != nil) && !self.isWritingNextTask
-            if hasActiveTask {
-                if event.keyCode == 36 || event.keyCode == 76 || event.keyCode == 49 { // Return or Keypad Enter or Space
-                    OneThingService.shared.completeActiveTask()
-                    self.isWritingNextTask = true
-                    return nil
-                }
             }
 
             return event
@@ -226,122 +215,71 @@ struct OneThingPanelView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            // Header
-            HStack {
-                Label("One Thing", systemImage: "checklist")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                Spacer()
+        HStack(spacing: 10) {
+            if service.activeTask != nil {
                 Button {
+                    service.completeActiveTask()
+                    inputText = ""
                     controller.close()
                 } label: {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Color.accentColor)
+                }
+                .buttonStyle(.plain)
+                .help("Complete task")
+            } else {
+                Image(systemName: "checklist")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(.secondary)
+            }
+
+            OneThingNativeTextField(
+                text: $inputText,
+                placeholder: "What is your One thing?",
+                onCommit: {
+                    commitNewTask()
+                },
+                onCancel: {
+                    controller.close()
+                }
+            )
+
+            if !inputText.isEmpty {
+                Button {
+                    inputText = ""
+                    service.clearActiveTask()
+                } label: {
                     Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 12))
                         .foregroundStyle(.tertiary)
                 }
                 .buttonStyle(.plain)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 14)
-            .padding(.bottom, 8)
-
-            Divider()
-                .opacity(0.4)
-
-            // Content
-            VStack(alignment: .leading, spacing: 12) {
-                if let task = activeTask, !task.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    // Active Task View
-                    Text(task.text)
-                        .font(.system(size: 17, weight: .bold, design: .rounded))
-                        .foregroundStyle(.primary)
-                        .lineLimit(2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.top, 4)
-
-                    HStack {
-                        Text(task.createdAt, style: .time)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-
-                        Spacer()
-
-                        Button {
-                            service.completeActiveTask()
-                            controller.isWritingNextTask = true
-                            inputText = ""
-                        } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "checkmark.circle.fill")
-                                Text("Complete (Enter)")
-                            }
-                            .font(.system(size: 13, weight: .semibold))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(Color.accentColor)
-                            .foregroundStyle(.white)
-                            .clipShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                } else {
-                    // New Task Input View
-                    VStack(alignment: .leading, spacing: 8) {
-                        OneThingNativeTextField(
-                            text: $inputText,
-                            placeholder: "What is your One Thing?",
-                            onCommit: {
-                                commitNewTask()
-                            },
-                            onCancel: {
-                                controller.close()
-                            }
-                        )
-                        .frame(height: 32)
-                        .padding(.horizontal, 8)
-                        .background(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(Color.primary.opacity(0.06))
-                        )
-
-                        HStack {
-                            Text("Press Enter to set • Esc to cancel")
-                                .font(.caption2)
-                                .foregroundStyle(.tertiary)
-                            Spacer()
-                            Button("Set") {
-                                commitNewTask()
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .controlSize(.small)
-                            .disabled(inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        }
-                    }
-                    .padding(.top, 4)
-                }
-            }
-            .padding(16)
-
-            Spacer(minLength: 0)
         }
-        .frame(width: 380, height: 160)
+        .padding(.horizontal, 14)
+        .frame(width: 360, height: 42)
         .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(.regularMaterial)
                 .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
                 )
         )
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .onAppear {
+            inputText = service.activeTask?.text ?? ""
+        }
     }
 
     private func commitNewTask() {
         let trimmed = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty {
             service.setTask(text: trimmed)
-            inputText = ""
-            controller.close()
+        } else {
+            service.clearActiveTask()
         }
+        controller.close()
     }
 }

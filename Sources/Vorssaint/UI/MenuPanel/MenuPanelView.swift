@@ -169,7 +169,6 @@ struct MenuPanelView: View {
         VStack(alignment: .leading, spacing: 12) {
             UpdateBanner()
                 .reportHeight($updateBannerHeight)
-            header
             sectionNavigation
 
             OverlayScrollView(measuredHeight: $navigableContentHeight) {
@@ -192,7 +191,6 @@ struct MenuPanelView: View {
         VStack(alignment: .leading, spacing: 12) {
             UpdateBanner()
                 .reportHeight($updateBannerHeight)
-            header
 
             if let selectedMetric {
                 metricNavigationHeader(selectedMetric)
@@ -250,7 +248,7 @@ struct MenuPanelView: View {
         let bannerHeight = updates.state.showsMenuPanelBanner
             ? (max(updateBannerHeight, 48) + 12)
             : 0
-        return 180 + bannerHeight
+        return 144 + bannerHeight
     }
 
     private var estimatedNavigableContentHeight: CGFloat {
@@ -432,18 +430,8 @@ struct MenuPanelView: View {
 }
 
 private struct MenuPanelHeader: View {
-    @Environment(\.colorScheme) private var colorScheme
-
     var body: some View {
-        BrandMark(width: 48, tint: markTint)
-            .frame(height: 28)
-            .padding(.vertical, 4)
-            .accessibilityHidden(true)
-            .frame(maxWidth: .infinity, alignment: .center)
-    }
-
-    private var markTint: Color {
-        colorScheme == .light ? Color(white: 0.03) : .white
+        EmptyView()
     }
 }
 
