@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Vorssaint
+// Copyright (C) 2026 Woosh
 
 // Generates all icon assets from the official artwork (Resources/Brand/logo.png):
 // - the app iconset (black mark on a clean light squircle)

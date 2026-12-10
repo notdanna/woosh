@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Vorssaint
+// Copyright (C) 2026 Woosh
 
 import Darwin
 import Foundation
@@ -8,8 +8,8 @@ import os
 private let log = Logger(subsystem: FanControlIdentifiers.helperID, category: "FanControl")
 
 private final class FanControlOwnership {
-    private let lockPath = "/var/run/vorssaint-fan-control.lock"
-    private let markerPath = "/var/run/vorssaint-fan-control.active"
+    private let lockPath = "/var/run/woosh-fan-control.lock"
+    private let markerPath = "/var/run/woosh-fan-control.active"
     private var lockFile: Int32 = -1
 
     var isHeld: Bool { lockFile >= 0 }
@@ -81,7 +81,7 @@ private final class FanControlOwnership {
 }
 
 private final class FanControlController {
-    private let queue = DispatchQueue(label: "com.vorssaint.fan-control.helper")
+    private let queue = DispatchQueue(label: "com.woosh.fan-control.helper")
     private let ownership = FanControlOwnership()
     private var hardware: FanControlHardware?
     private var owner: UUID?

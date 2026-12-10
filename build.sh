@@ -92,8 +92,8 @@ finalize_installed_bundle_after_child() {
     echo "✓ Signature ready: $bundle"
 }
 
-if (( INSTALL && ! TEST )) && [[ "${VORSSAINT_INSTALL_CHILD:-0}" != "1" ]]; then
-    VORSSAINT_INSTALL_CHILD=1 "$0" "$@"
+if (( INSTALL && ! TEST )) && [[ "${WOOSH_INSTALL_CHILD:-0}" != "1" ]]; then
+    WOOSH_INSTALL_CHILD=1 "$0" "$@"
     child_status=$?
     if (( child_status != 0 )); then
         exit "$child_status"
@@ -129,146 +129,146 @@ if (( TEST )); then
     # Unit assertions do not need optimization; avoiding it cuts most of the
     # test harness compile time without reducing the code the tests exercise.
     swiftc -Onone -target "$TARGET" -sdk "$SDK" "${SDK_COMPAT_FLAGS[@]}" \
-        Sources/Vorssaint/Services/Media/MediaSupport.swift \
-        Sources/Vorssaint/Core/Defaults.swift \
-        Sources/Vorssaint/Core/FeatureCatalog.swift \
-        Sources/Vorssaint/Core/FeaturePresets.swift \
-        Sources/Vorssaint/Core/FeatureHubStrings.swift \
-        Sources/Vorssaint/Core/ShortcutSettingsStrings.swift \
-        Sources/Vorssaint/Core/SettingsBackupSupport.swift \
-        Sources/Vorssaint/Core/BackupStrings.swift \
-        Sources/Vorssaint/Core/SnippetStrings.swift \
-        Sources/Vorssaint/Core/BrightnessStrings.swift \
-        Sources/Vorssaint/Core/MediaImageStrings.swift \
-        Sources/Vorssaint/Core/QuickToggleStrings.swift \
-        Sources/Vorssaint/Core/ScreenshotStrings.swift \
-        Sources/Vorssaint/Core/RecentCaptureStrings.swift \
-        Sources/Vorssaint/Core/RecorderStrings.swift \
-        Sources/Vorssaint/Core/RecorderShareStrings.swift \
-        Sources/Vorssaint/Core/CameraPreviewStrings.swift \
-        Sources/Vorssaint/Core/ScratchpadStrings.swift \
-        Sources/Vorssaint/Core/FinderRenameStrings.swift \
-        Sources/Vorssaint/Core/CommandBarStrings.swift \
-        Sources/Vorssaint/Core/FeedbackStrings.swift \
-        Sources/Vorssaint/Core/RadialMenuStrings.swift \
-        Sources/Vorssaint/Core/MenuBarAppearanceStrings.swift \
-        Sources/Vorssaint/Core/AppAppearance.swift \
-        Sources/Vorssaint/Core/AppearanceStrings.swift \
-        Sources/Vorssaint/Core/BatteryTimeStrings.swift \
-        Sources/Vorssaint/Core/KeepAwakeStrings.swift \
-        Sources/Vorssaint/Core/PermissionGuideStrings.swift \
-        Sources/Vorssaint/Core/FanControlStrings.swift \
-        Sources/Vorssaint/Services/FanControl/FanControlSupport.swift \
-        Sources/Vorssaint/Services/Snippets/TextSnippetSupport.swift \
-        Sources/Vorssaint/Services/RadialMenu/RadialMenuSupport.swift \
-        Sources/Vorssaint/Services/QuickTools/ScratchpadSupport.swift \
-        Sources/Vorssaint/Services/KillProcess/KillProcessSupport.swift \
-        Sources/Vorssaint/Services/Recorder/RecorderSupport.swift \
-        Sources/Vorssaint/Services/Recorder/RecordingSharingSupport.swift \
-        Sources/Vorssaint/Services/Recorder/RecorderTakeStore.swift \
-        Sources/Vorssaint/Services/Recorder/RecorderMotion.swift \
-        Sources/Vorssaint/Services/Recorder/RecorderPointerTrack.swift \
-        Sources/Vorssaint/Services/Recorder/RecorderTypingTrack.swift \
-        Sources/Vorssaint/Services/Recorder/RecorderTimeline.swift \
-        Sources/Vorssaint/Services/Recorder/RecorderTextOverlay.swift \
-        Sources/Vorssaint/Services/Recorder/RecorderEditDocument.swift \
-        Sources/Vorssaint/Core/AppInfo.swift \
-        Sources/Vorssaint/Core/GlobalShortcut.swift \
-        Sources/Vorssaint/Core/Localization.swift \
-        Sources/Vorssaint/Core/Localizations/Strings+*.swift \
-        Sources/Vorssaint/Core/FeatureStrings.swift \
-        Sources/Vorssaint/Core/KillProcessStrings.swift \
-        Sources/Vorssaint/Core/WhatsAppDownloadStrings.swift \
-        Sources/Vorssaint/Core/WhatsAppOrganizerStrings.swift \
-        Sources/Vorssaint/Core/ReleaseNotes.swift \
-        Sources/Vorssaint/Core/URLCleaning.swift \
-        Sources/Vorssaint/Services/GeneralPasteboardAccess.swift \
-        Sources/Vorssaint/Services/Audio/MixerRoutingSupport.swift \
-        Sources/Vorssaint/UI/MenuPanel/MixerPercentNativeTextField.swift \
-        Sources/Vorssaint/Services/Audio/BoostLimiter.swift \
-        Sources/Vorssaint/Services/Audio/MixerRender.swift \
-        Sources/Vorssaint/Services/DockPreview/DockPreviewSupport.swift \
-        Sources/Vorssaint/Services/Homebrew/HomebrewSupport.swift \
-        Sources/Vorssaint/Services/AppUpdates/AppUpdatesSupport.swift \
-        Sources/Vorssaint/Core/AppUpdateStrings.swift \
-        Sources/Vorssaint/Core/DiskImageInstallerStrings.swift \
-        Sources/Vorssaint/Services/DiskImageInstaller/DiskImageInstallerSupport.swift \
-        Sources/Vorssaint/Services/Clipboard/ClipboardHistorySupport.swift \
-        Sources/Vorssaint/Services/Clipboard/ClipboardAutoClearSupport.swift \
-        Sources/Vorssaint/Services/AutoQuit/AutoQuitSupport.swift \
-        Sources/Vorssaint/Services/Shelf/ShelfSupport.swift \
-        Sources/Vorssaint/Services/Finder/FinderRenameSupport.swift \
-        Sources/Vorssaint/Services/Update/UpdateInstallerSupport.swift \
-        Sources/Vorssaint/Services/InstalledApps.swift \
-        Sources/Vorssaint/Services/LaunchAtLoginSupport.swift \
-        Sources/Vorssaint/UI/Settings/SettingsSearchSupport.swift \
-        Sources/Vorssaint/UI/Settings/FeatureVisibilitySupport.swift \
-        Sources/Vorssaint/App/MenuBarSpacingSupport.swift \
-        Sources/Vorssaint/App/StatusItemAnchorSupport.swift \
-        Sources/Vorssaint/Services/DockClick/DockClickSupport.swift \
-        Sources/Vorssaint/Services/Finder/CutPasteProgressSupport.swift \
-        Sources/Vorssaint/Services/Finder/FinderPasteImageSupport.swift \
-        Sources/Vorssaint/Services/MiddleClick/MiddleClickSupport.swift \
-        Sources/Vorssaint/Services/MouseNavigation/MouseNavigationSupport.swift \
-        Sources/Vorssaint/Services/MouseButtons/MouseButtonShortcutSupport.swift \
-        Sources/Vorssaint/Services/MouseExceptions/MouseAppExceptionSupport.swift \
-        Sources/Vorssaint/Core/MouseButtonStrings.swift \
-        Sources/Vorssaint/Core/MouseExceptionStrings.swift \
-        Sources/Vorssaint/Core/ClipboardIgnoredAppsStrings.swift \
-        Sources/Vorssaint/Core/WindowPreviewExclusionStrings.swift \
-        Sources/Vorssaint/Core/SwitcherAppRulesStrings.swift \
-        Sources/Vorssaint/Services/QuickTools/QuickToolsSupport.swift \
-        Sources/Vorssaint/Services/CommandBar/CommandBarSupport.swift \
-        Sources/Vorssaint/Services/CommandBar/CommandBarPreferences.swift \
-        Sources/Vorssaint/Services/CommandBar/CommandBarMath.swift \
-        Sources/Vorssaint/Services/CommandBar/CommandBarUnits.swift \
-        Sources/Vorssaint/Services/CommandBar/CommandBarEmoji.swift \
-        Sources/Vorssaint/Services/CommandBar/CommandBarLinks.swift \
-        Sources/Vorssaint/Services/CommandBar/CommandBarDates.swift \
-        Sources/Vorssaint/Services/CommandBar/CommandBarRowShortcuts.swift \
-        Sources/Vorssaint/Services/CommandBar/CommandBarSystemSettingsSupport.swift \
-        Sources/Vorssaint/Services/CommandBar/CommandBarFileSearchSupport.swift \
-        Sources/Vorssaint/Services/CommandBar/CommandBarQueryMemory.swift \
-        Sources/Vorssaint/Services/SpotlightNamesSupport.swift \
-        Sources/Vorssaint/Services/QuickTools/MicMuteSupport.swift \
-        Sources/Vorssaint/Services/QuickTools/QuickTogglesSupport.swift \
-        Sources/Vorssaint/Services/QuickTools/ScreenshotCapturePolicy.swift \
-        Sources/Vorssaint/Services/QuickTools/ScreenshotSupport.swift \
-        Sources/Vorssaint/Services/QuickTools/ScreenshotSharingSupport.swift \
-        Sources/Vorssaint/Services/QuickTools/WindowActivationPolicy.swift \
-        Sources/Vorssaint/Services/KeyboardDebounce/KeyboardDebounceSupport.swift \
-        Sources/Vorssaint/Services/SuperKey/SuperKeySupport.swift \
-        Sources/Vorssaint/Core/SuperKeyStrings.swift \
-        Sources/Vorssaint/Services/ScrollWheelSupport.swift \
-        Sources/Vorssaint/Services/SmoothScrollSupport.swift \
-        Sources/Vorssaint/Services/FocusFollowsMouse/FocusFollowsMouseSupport.swift \
-        Sources/Vorssaint/Services/Switcher/SwitcherModels.swift \
-        Sources/Vorssaint/Services/Switcher/SwitcherSupport.swift \
-        Sources/Vorssaint/Services/Switcher/SpaceHopSupport.swift \
-        Sources/Vorssaint/Services/Switcher/WindowUseOrder.swift \
-        Sources/Vorssaint/Services/Metrics/MetricFormat.swift \
-        Sources/Vorssaint/Services/KeepAwakeAutomationSupport.swift \
-        Sources/Vorssaint/Services/SudoersSupport.swift \
-        Sources/Vorssaint/Services/Metrics/BatteryTimeSupport.swift \
-        Sources/Vorssaint/Services/BoundedProcessRunner.swift \
-        Sources/Vorssaint/Services/Metrics/NetworkProcessSupport.swift \
-        Sources/Vorssaint/Services/Metrics/NetworkSampler.swift \
-        Sources/Vorssaint/Services/Metrics/PeripheralBatterySupport.swift \
-        Sources/Vorssaint/Services/Metrics/DiskSupport.swift \
-        Sources/Vorssaint/Services/Metrics/MonitorSamplingPolicy.swift \
-        Sources/Vorssaint/Services/Metrics/MaxCapacityProbe.swift \
-        Sources/Vorssaint/Services/Metrics/TemperatureSensorSelector.swift \
-        Sources/Vorssaint/Services/Metrics/SustainedAlertGate.swift \
-        Sources/Vorssaint/Services/WindowLayout/WindowLayoutSupport.swift \
-        Sources/Vorssaint/Services/WindowLayout/WindowGestureSupport.swift \
-        Sources/Vorssaint/Services/CleaningMode/CleaningUnlockCounter.swift \
-        Sources/Vorssaint/Services/Display/ExtraBrightnessSupport.swift \
-        Sources/Vorssaint/Services/Display/BrightnessSupport.swift \
-        Sources/Vorssaint/Services/Cleaner/CleanerSupport.swift \
-        Sources/Vorssaint/Services/Cleaner/CleanerPolicy.swift \
-        Sources/Vorssaint/Services/Cleaner/CleanerSchedule.swift \
-        Sources/Vorssaint/Services/Uninstall/UninstallerSupport.swift \
-        Sources/Vorssaint/Services/ManagedDownloads/WhatsAppDownloadSupport.swift \
+        Sources/Woosh/Services/Media/MediaSupport.swift \
+        Sources/Woosh/Core/Defaults.swift \
+        Sources/Woosh/Core/FeatureCatalog.swift \
+        Sources/Woosh/Core/FeaturePresets.swift \
+        Sources/Woosh/Core/FeatureHubStrings.swift \
+        Sources/Woosh/Core/ShortcutSettingsStrings.swift \
+        Sources/Woosh/Core/SettingsBackupSupport.swift \
+        Sources/Woosh/Core/BackupStrings.swift \
+        Sources/Woosh/Core/SnippetStrings.swift \
+        Sources/Woosh/Core/BrightnessStrings.swift \
+        Sources/Woosh/Core/MediaImageStrings.swift \
+        Sources/Woosh/Core/QuickToggleStrings.swift \
+        Sources/Woosh/Core/ScreenshotStrings.swift \
+        Sources/Woosh/Core/RecentCaptureStrings.swift \
+        Sources/Woosh/Core/RecorderStrings.swift \
+        Sources/Woosh/Core/RecorderShareStrings.swift \
+        Sources/Woosh/Core/CameraPreviewStrings.swift \
+        Sources/Woosh/Core/ScratchpadStrings.swift \
+        Sources/Woosh/Core/FinderRenameStrings.swift \
+        Sources/Woosh/Core/CommandBarStrings.swift \
+        Sources/Woosh/Core/FeedbackStrings.swift \
+        Sources/Woosh/Core/RadialMenuStrings.swift \
+        Sources/Woosh/Core/MenuBarAppearanceStrings.swift \
+        Sources/Woosh/Core/AppAppearance.swift \
+        Sources/Woosh/Core/AppearanceStrings.swift \
+        Sources/Woosh/Core/BatteryTimeStrings.swift \
+        Sources/Woosh/Core/KeepAwakeStrings.swift \
+        Sources/Woosh/Core/PermissionGuideStrings.swift \
+        Sources/Woosh/Core/FanControlStrings.swift \
+        Sources/Woosh/Services/FanControl/FanControlSupport.swift \
+        Sources/Woosh/Services/Snippets/TextSnippetSupport.swift \
+        Sources/Woosh/Services/RadialMenu/RadialMenuSupport.swift \
+        Sources/Woosh/Services/QuickTools/ScratchpadSupport.swift \
+        Sources/Woosh/Services/KillProcess/KillProcessSupport.swift \
+        Sources/Woosh/Services/Recorder/RecorderSupport.swift \
+        Sources/Woosh/Services/Recorder/RecordingSharingSupport.swift \
+        Sources/Woosh/Services/Recorder/RecorderTakeStore.swift \
+        Sources/Woosh/Services/Recorder/RecorderMotion.swift \
+        Sources/Woosh/Services/Recorder/RecorderPointerTrack.swift \
+        Sources/Woosh/Services/Recorder/RecorderTypingTrack.swift \
+        Sources/Woosh/Services/Recorder/RecorderTimeline.swift \
+        Sources/Woosh/Services/Recorder/RecorderTextOverlay.swift \
+        Sources/Woosh/Services/Recorder/RecorderEditDocument.swift \
+        Sources/Woosh/Core/AppInfo.swift \
+        Sources/Woosh/Core/GlobalShortcut.swift \
+        Sources/Woosh/Core/Localization.swift \
+        Sources/Woosh/Core/Localizations/Strings+*.swift \
+        Sources/Woosh/Core/FeatureStrings.swift \
+        Sources/Woosh/Core/KillProcessStrings.swift \
+        Sources/Woosh/Core/WhatsAppDownloadStrings.swift \
+        Sources/Woosh/Core/WhatsAppOrganizerStrings.swift \
+        Sources/Woosh/Core/ReleaseNotes.swift \
+        Sources/Woosh/Core/URLCleaning.swift \
+        Sources/Woosh/Services/GeneralPasteboardAccess.swift \
+        Sources/Woosh/Services/Audio/MixerRoutingSupport.swift \
+        Sources/Woosh/UI/MenuPanel/MixerPercentNativeTextField.swift \
+        Sources/Woosh/Services/Audio/BoostLimiter.swift \
+        Sources/Woosh/Services/Audio/MixerRender.swift \
+        Sources/Woosh/Services/DiscordMusicPresence/DiscordMusicPresenceSupport.swift \
+        Sources/Woosh/Services/DockPreview/DockPreviewSupport.swift \
+        Sources/Woosh/Services/Homebrew/HomebrewSupport.swift \
+        Sources/Woosh/Services/AppUpdates/AppUpdatesSupport.swift \
+        Sources/Woosh/Core/AppUpdateStrings.swift \
+        Sources/Woosh/Core/DiskImageInstallerStrings.swift \
+        Sources/Woosh/Services/DiskImageInstaller/DiskImageInstallerSupport.swift \
+        Sources/Woosh/Services/Clipboard/ClipboardHistorySupport.swift \
+        Sources/Woosh/Services/Clipboard/ClipboardAutoClearSupport.swift \
+        Sources/Woosh/Services/AutoQuit/AutoQuitSupport.swift \
+        Sources/Woosh/Services/Shelf/ShelfSupport.swift \
+        Sources/Woosh/Services/Finder/FinderRenameSupport.swift \
+        Sources/Woosh/Services/InstalledApps.swift \
+        Sources/Woosh/Services/LaunchAtLoginSupport.swift \
+        Sources/Woosh/UI/Settings/SettingsSearchSupport.swift \
+        Sources/Woosh/UI/Settings/FeatureVisibilitySupport.swift \
+        Sources/Woosh/App/MenuBarSpacingSupport.swift \
+        Sources/Woosh/App/StatusItemAnchorSupport.swift \
+        Sources/Woosh/Services/DockClick/DockClickSupport.swift \
+        Sources/Woosh/Services/Finder/CutPasteProgressSupport.swift \
+        Sources/Woosh/Services/Finder/FinderPasteImageSupport.swift \
+        Sources/Woosh/Services/MiddleClick/MiddleClickSupport.swift \
+        Sources/Woosh/Services/MouseNavigation/MouseNavigationSupport.swift \
+        Sources/Woosh/Services/MouseButtons/MouseButtonShortcutSupport.swift \
+        Sources/Woosh/Services/MouseExceptions/MouseAppExceptionSupport.swift \
+        Sources/Woosh/Core/MouseButtonStrings.swift \
+        Sources/Woosh/Core/MouseExceptionStrings.swift \
+        Sources/Woosh/Core/ClipboardIgnoredAppsStrings.swift \
+        Sources/Woosh/Core/WindowPreviewExclusionStrings.swift \
+        Sources/Woosh/Core/SwitcherAppRulesStrings.swift \
+        Sources/Woosh/Services/QuickTools/QuickToolsSupport.swift \
+        Sources/Woosh/Services/CommandBar/CommandBarSupport.swift \
+        Sources/Woosh/Services/CommandBar/CommandBarPreferences.swift \
+        Sources/Woosh/Services/CommandBar/CommandBarMath.swift \
+        Sources/Woosh/Services/CommandBar/CommandBarUnits.swift \
+        Sources/Woosh/Services/CommandBar/CommandBarEmoji.swift \
+        Sources/Woosh/Services/CommandBar/CommandBarLinks.swift \
+        Sources/Woosh/Services/CommandBar/CommandBarDates.swift \
+        Sources/Woosh/Services/CommandBar/CommandBarRowShortcuts.swift \
+        Sources/Woosh/Services/CommandBar/CommandBarSystemSettingsSupport.swift \
+        Sources/Woosh/Services/CommandBar/CommandBarFileSearchSupport.swift \
+        Sources/Woosh/Services/CommandBar/CommandBarQueryMemory.swift \
+        Sources/Woosh/Services/SpotlightNamesSupport.swift \
+        Sources/Woosh/Services/QuickTools/MicMuteSupport.swift \
+        Sources/Woosh/Services/QuickTools/QuickTogglesSupport.swift \
+        Sources/Woosh/Services/QuickTools/ScreenshotCapturePolicy.swift \
+        Sources/Woosh/Services/QuickTools/ScreenshotSupport.swift \
+        Sources/Woosh/Services/QuickTools/ScreenshotSharingSupport.swift \
+        Sources/Woosh/Services/QuickTools/WindowActivationPolicy.swift \
+        Sources/Woosh/Services/KeyboardDebounce/KeyboardDebounceSupport.swift \
+        Sources/Woosh/Services/SuperKey/SuperKeySupport.swift \
+        Sources/Woosh/Core/SuperKeyStrings.swift \
+        Sources/Woosh/Services/ScrollWheelSupport.swift \
+        Sources/Woosh/Services/SmoothScrollSupport.swift \
+        Sources/Woosh/Services/FocusFollowsMouse/FocusFollowsMouseSupport.swift \
+        Sources/Woosh/Services/Switcher/SwitcherModels.swift \
+        Sources/Woosh/Services/Switcher/SwitcherSupport.swift \
+        Sources/Woosh/Services/Switcher/SpaceHopSupport.swift \
+        Sources/Woosh/Services/Switcher/WindowUseOrder.swift \
+        Sources/Woosh/Services/Metrics/MetricFormat.swift \
+        Sources/Woosh/Services/KeepAwakeAutomationSupport.swift \
+        Sources/Woosh/Services/SudoersSupport.swift \
+        Sources/Woosh/Services/Metrics/BatteryTimeSupport.swift \
+        Sources/Woosh/Services/BoundedProcessRunner.swift \
+        Sources/Woosh/Services/Metrics/NetworkProcessSupport.swift \
+        Sources/Woosh/Services/Metrics/NetworkSampler.swift \
+        Sources/Woosh/Services/Metrics/PeripheralBatterySupport.swift \
+        Sources/Woosh/Services/Metrics/DiskSupport.swift \
+        Sources/Woosh/Services/Metrics/MonitorSamplingPolicy.swift \
+        Sources/Woosh/Services/Metrics/MaxCapacityProbe.swift \
+        Sources/Woosh/Services/Metrics/TemperatureSensorSelector.swift \
+        Sources/Woosh/Services/Metrics/SustainedAlertGate.swift \
+        Sources/Woosh/Services/WindowLayout/WindowLayoutSupport.swift \
+        Sources/Woosh/Services/WindowLayout/WindowGestureSupport.swift \
+        Sources/Woosh/Services/CleaningMode/CleaningUnlockCounter.swift \
+        Sources/Woosh/Services/Display/ExtraBrightnessSupport.swift \
+        Sources/Woosh/Services/Display/BrightnessSupport.swift \
+        Sources/Woosh/Services/Cleaner/CleanerSupport.swift \
+        Sources/Woosh/Services/Cleaner/CleanerPolicy.swift \
+        Sources/Woosh/Services/Cleaner/CleanerSchedule.swift \
+        Sources/Woosh/Services/Uninstall/UninstallerSupport.swift \
+        Sources/Woosh/Services/ManagedDownloads/WhatsAppDownloadSupport.swift \
         Tests/MetricsTests.swift \
         -o build/metrics-tests
     ./build/metrics-tests
@@ -284,13 +284,13 @@ mkdir -p build/objs build/ModuleCache
 if (( CLEAN )); then
     echo "▸ Compiling clean (release) against $(basename "$SDK")…"
     CLANG_MODULE_CACHE_PATH="$PWD/build/ModuleCache" swiftc -O -target "$TARGET" -sdk "$SDK" "${SDK_COMPAT_FLAGS[@]}" "${BUILD_VARIANT_FLAGS[@]}" \
-        Sources/Vorssaint/**/*.swift \
+        Sources/Woosh/**/*.swift \
         -o "build/$EXECUTABLE"
 else
     echo "▸ Compiling incremental against $(basename "$SDK")…"
     python3 -c '
 import hashlib, json, glob, os
-files = sorted(glob.glob("Sources/Vorssaint/**/*.swift", recursive=True))
+files = sorted(glob.glob("Sources/Woosh/**/*.swift", recursive=True))
 os.makedirs("build/objs", exist_ok=True)
 ofm = {"": {"swift-dependencies": "build/objs/master.swiftdeps"}}
 for f in files:
@@ -307,7 +307,7 @@ with open("build/output-file-map.json", "w") as out:
     CLANG_MODULE_CACHE_PATH="$PWD/build/ModuleCache" swiftc \
         -c -incremental -enable-batch-mode -output-file-map build/output-file-map.json \
         -target "$TARGET" -sdk "$SDK" "${SDK_COMPAT_FLAGS[@]}" "${BUILD_VARIANT_FLAGS[@]}" \
-        Sources/Vorssaint/**/*.swift
+        Sources/Woosh/**/*.swift
 
     echo "▸ Linking $EXECUTABLE…"
     swiftc -target "$TARGET" -sdk "$SDK" \
@@ -316,11 +316,11 @@ with open("build/output-file-map.json", "w") as out:
 fi
 
 FAN_HELPER_SOURCES=(
-    Sources/Vorssaint/Services/FanControl/FanControlSupport.swift
-    Sources/Vorssaint/Services/FanControl/FanControlXPC.swift
-    Sources/Vorssaint/Services/SystemMonitor/SMCClient.swift
-    Sources/Vorssaint/Services/Metrics/TemperatureSensorSelector.swift
-    Sources/Vorssaint/Services/FanControl/FanControlHardware.swift
+    Sources/Woosh/Services/FanControl/FanControlSupport.swift
+    Sources/Woosh/Services/FanControl/FanControlXPC.swift
+    Sources/Woosh/Services/SystemMonitor/SMCClient.swift
+    Sources/Woosh/Services/Metrics/TemperatureSensorSelector.swift
+    Sources/Woosh/Services/FanControl/FanControlHardware.swift
     Sources/FanControlHelper/main.swift
 )
 NEED_FAN_HELPER=0
@@ -538,16 +538,6 @@ echo "✓ Bundle ready: $BUILD_STAGE"
 if (( INSTALL )); then
     echo "▸ Installing into /Applications…"
     stop_process "$EXECUTABLE"
-    # Remove the pre-rename apps so two menu bar items never coexist. Same bundle
-    # id, so macOS keeps the granted permissions for the new bundle.
-    for legacy in "Vorss:Vorss" "Vorssaint Utils:VorssaintUtils" "Vorssaint:Vorssaint"; do
-        name="${legacy%%:*}"; proc="${legacy##*:}"
-        if [[ -d "/Applications/$name.app" ]]; then
-            stop_process "$proc"
-            rm -rf "/Applications/$name.app"
-            echo "  (legacy $name.app removed)"
-        fi
-    done
     INSTALL_DEST="/Applications/$APP_NAME.app"
     rm -rf "$INSTALL_DEST"
     ditto --noextattr --noqtn "$STAGE" "$INSTALL_DEST"

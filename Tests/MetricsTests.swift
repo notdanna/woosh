@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Vorssaint
+// Copyright (C) 2026 Woosh
 
 import AppKit
 import Carbon.HIToolbox
@@ -564,7 +564,7 @@ struct MetricsTests {
                     "org.nspasteboard.ConcealedType",
                     "the secret mark keeps the exact name the apps that write it use")
 
-        let pasteboardAccess = GeneralPasteboardAccess(label: "Vorssaint.Tests.PasteboardAccess")
+        let pasteboardAccess = GeneralPasteboardAccess(label: "Woosh.Tests.PasteboardAccess")
         let pasteboardGroup = DispatchGroup()
         let pasteboardStateLock = NSLock()
         var activePasteboardOperations = 0
@@ -1009,7 +1009,7 @@ struct MetricsTests {
                "launch, termination and mounted-volume changes refresh registered web handlers")
         expect(MouseNavigationSupport.shouldRefreshWebHandlers(
             isApplicationActivation: true, activatedPID: 41, ownPID: 41),
-               "activating Vorssaint refreshes registered web handlers")
+               "activating Woosh refreshes registered web handlers")
         expect(!MouseNavigationSupport.shouldRefreshWebHandlers(
             isApplicationActivation: true, activatedPID: 42, ownPID: 41),
                "activating another app does not repeat the handler lookup")
@@ -1198,7 +1198,8 @@ struct MetricsTests {
         // MARK: Watts & percent
 
         expectEqual(MetricFormat.watts(8.5), "8.5 W", "watts under 10")
-        expectEqual(MetricFormat.watts(23.4), "23 W", "watts over 10 rounds")
+        expectEqual(MetricFormat.watts(23.4), "23.4 W", "watts under 100 keep one decimal")
+        expectEqual(MetricFormat.watts(123.4), "123 W", "watts at or over 100 round")
         expectEqual(MetricFormat.wattsCompact(8.6), "9W", "watts compact rounds")
         expectEqual(MetricFormat.percent(0), "0%", "percent 0")
         expectEqual(MetricFormat.percent(0.125), "13%", "percent rounds")
@@ -1442,8 +1443,8 @@ struct MetricsTests {
                "keep awake shortcut defaults to Ctrl+Opt+Cmd+K")
         expect(registeredDefaults[DefaultsKey.keepAwakeIconTint] as? String == KeepAwakeIconTint.orange.rawValue,
                "keep-awake active icon tint defaults to orange")
-        expect(registeredDefaults[DefaultsKey.keepAwakeActiveIcon] as? String == KeepAwakeActiveIcon.vorssaint.rawValue,
-               "keep-awake active icon defaults to the Vorssaint glyph")
+        expect(registeredDefaults[DefaultsKey.keepAwakeActiveIcon] as? String == KeepAwakeActiveIcon.woosh.rawValue,
+               "keep-awake active icon defaults to the Woosh glyph")
         expect(registeredDefaults[DefaultsKey.keepAwakeMouseJiggleEnabled] as? Bool == false,
                "Keep Awake mouse movement is opt-in")
         expect(registeredDefaults[DefaultsKey.keepAwakeMouseJiggleInterval] as? Int == 5,
@@ -1458,8 +1459,8 @@ struct MetricsTests {
                "invalid keep-awake active icon tint falls back to orange")
         expect(Defaults.sanitizedKeepAwakeActiveIcon("coffee") == .coffee,
                "valid keep-awake active icon is preserved")
-        expect(Defaults.sanitizedKeepAwakeActiveIcon("bad") == .vorssaint,
-               "invalid keep-awake active icon falls back to the Vorssaint glyph")
+        expect(Defaults.sanitizedKeepAwakeActiveIcon("bad") == .woosh,
+               "invalid keep-awake active icon falls back to the Woosh glyph")
         expect(KeepAwakeActiveIcon.eye.systemSymbolName == "eye.fill",
                "keep-awake eye option maps to its menu bar symbol")
         expect(!KeepAwakeAutomationSupport.hasExternalDisplay(builtInFlags: []),
@@ -2118,66 +2119,19 @@ struct MetricsTests {
                && DockPreviewSupport.sanitizedBackgroundOpacity(.nan) == 1.0
                && DockPreviewSupport.sanitizedBackgroundOpacity(.infinity) == 1.0,
                "a broken stored Dock Preview opacity falls back to solid")
-        expect(registeredDefaults[DefaultsKey.autoCheckUpdates] as? Bool == true,
-               "update checks are on for clean installs")
-        expect(registeredDefaults[DefaultsKey.updateShowcaseIntroVersion] as? String == "",
-               "update showcase intro starts unseen")
-        expect(registeredDefaults[DefaultsKey.updateShowcaseMediaOverride] as? String == "",
-               "update showcase media override is empty by default")
-        expect(SupportUpdateIntroInfo.releaseVersion == "3.3.2",
-               "support prompt is deliberately pinned to 3.3.2")
-        expect(SupportUpdateIntroInfo.shouldShow(appVersion: "3.3.2", lastSeenVersion: "3.3.1"),
-               "support prompt shows once after updating to its pinned release")
-        expect(!SupportUpdateIntroInfo.shouldShow(appVersion: "3.3.2", lastSeenVersion: "3.3.2"),
-               "support prompt stays hidden after it is seen")
-        expect(!SupportUpdateIntroInfo.shouldShow(appVersion: "3.3.0", lastSeenVersion: nil)
-               && !SupportUpdateIntroInfo.shouldShow(appVersion: "3.3.1", lastSeenVersion: nil)
-               && !SupportUpdateIntroInfo.shouldShow(appVersion: "3.3.3", lastSeenVersion: nil),
-               "support prompt never leaks into another release")
-        expect(SupportUpdateIntroStep.discord.next == .social
-               && SupportUpdateIntroStep.social.next == .support
-               && SupportUpdateIntroStep.support.next == nil,
-               "update intro moves from Discord to social updates and support")
-        expect(SupportUpdateIntroStep.discord.previous == nil
-               && SupportUpdateIntroStep.social.previous == .discord
-               && SupportUpdateIntroStep.support.previous == .social,
-               "update intro navigates back without closing")
-        expect(SupportUpdateIntroStep.allCases == [.discord, .social, .support],
-               "update intro page indicators follow the navigation order")
         expect(AppInfo.discordURL.absoluteString == "https://discord.gg/M6BwWH4BJp",
                "the community action uses the permanent Discord invitation")
-        expect(AppInfo.coffeeURL.absoluteString == "https://buymeacoffee.com/vorssaint",
+        expect(AppInfo.coffeeURL.absoluteString == "https://buymeacoffee.com/woosh",
                "financial support uses Buy Me a Coffee")
-        expect(AppInfo.socialURL.absoluteString == "https://x.com/vorssaint",
+        expect(AppInfo.socialURL.absoluteString == "https://x.com/woosh",
                "social previews keep the official X profile")
-        // AppInfo.version falls back to "dev" in this bare harness, so read
-        // the plist the shipped app will actually carry. The pin is a
-        // per-release decision: this check fails on every version bump so the
-        // decision above is made consciously, never by omission.
         let releasePlist = NSDictionary(contentsOfFile: "Resources/Info.plist")
         let plistVersion = (releasePlist?["CFBundleShortVersionString"] as? String) ?? ""
         expect(plistVersion == "3.3.3",
-               "bumping the app version requires re-deciding the support prompt pin above")
+               "expected bundle short version")
         let plistBuild = (releasePlist?["CFBundleVersion"] as? String) ?? ""
         expect(plistBuild == "79",
                "every app version needs its own incremented bundle build")
-        expect(SupportUpdateIntroInfo.releaseVersion == "3.3.2",
-               "the support prompt remains deliberately pinned to 3.3.2")
-        // 3.3.2 adds several headline features, so the tour is re-curated
-        // around only what this update genuinely introduces.
-        expect(UpdateHighlightsInfo.releaseVersion == "3.3.2",
-               "re-decide the highlights tour on a feature release: re-curate its rows and move the pin to the shipping version")
-        expect(UpdateHighlightsInfo.shouldShow(appVersion: "3.3.2", lastSeenVersion: "3.3.1")
-               && UpdateHighlightsInfo.shouldShow(appVersion: "3.3.2", lastSeenVersion: nil),
-               "highlights tour shows once after updating to its pinned release")
-        expect(!UpdateHighlightsInfo.shouldShow(appVersion: "3.3.2", lastSeenVersion: "3.3.2"),
-               "highlights tour stays hidden after it is seen")
-        expect(!UpdateHighlightsInfo.shouldShow(appVersion: "3.3.1", lastSeenVersion: nil)
-               && !UpdateHighlightsInfo.shouldShow(appVersion: "3.3.3", lastSeenVersion: nil),
-               "highlights tour never leaks into another release")
-        expect(FileManager.default.fileExists(atPath: "Resources/Images/highlights-capture.png")
-               && FileManager.default.fileExists(atPath: "Resources/Images/highlights-clipboard.png"),
-               "3.3.2 highlights tour includes curated real captures for screenshot palette and clipboard")
         expect(registeredDefaults[DefaultsKey.mixerLowerVolumeOnHeadphonesDisconnect] as? Bool == false,
                "headphone disconnect volume lowering is opt-in")
         expect(registeredDefaults[DefaultsKey.mixerHeadphonesDisconnectVolumePercent] as? Int
@@ -3383,7 +3337,7 @@ struct MetricsTests {
             exceptions: ["com.example.unrelated"]
         ), "AutoQuit does not protect a generated guest app without its host exception")
         let outerApp = FileManager.default.temporaryDirectory
-            .appendingPathComponent("VorssaintAutoQuitTests-\(UUID().uuidString)")
+            .appendingPathComponent("WooshAutoQuitTests-\(UUID().uuidString)")
             .appendingPathComponent("Container.app")
         let nestedApp = outerApp.appendingPathComponent("Contents/MacOS/WindowHost.app")
         try? FileManager.default.createDirectory(at: nestedApp.appendingPathComponent("Contents"),
@@ -4325,7 +4279,7 @@ struct MetricsTests {
                && sanitizedProfiles[0].id != sanitizedProfiles[1].id,
                "Image profiles sanitize empty names and duplicate IDs")
         let uniqueDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("vorssaint-media-unique-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("woosh-media-unique-\(UUID().uuidString)", isDirectory: true)
         try? FileManager.default.createDirectory(at: uniqueDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: uniqueDir) }
         let firstImageOutput = MediaSupport.uniqueOutputURL(in: uniqueDir, baseName: "Export", fileExtension: "png")
@@ -4486,7 +4440,7 @@ struct MetricsTests {
                == "/tmp/Output.gif",
                "Media GIF output falls back when the visible source name is empty")
         let mediaVisibilityDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("vorssaint-media-visibility-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("woosh-media-visibility-\(UUID().uuidString)", isDirectory: true)
         try? FileManager.default.createDirectory(at: mediaVisibilityDir,
                                                  withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: mediaVisibilityDir) }
@@ -6192,50 +6146,6 @@ struct MetricsTests {
         expect(!GlobalShortcut.matchesSystemShortcut(optionShiftS, symbolicHotKeys: nil),
                "an unreadable system list reserves nothing")
 
-        expect(UpdateInstallerSupport.progressStepAdvanced(from: nil, to: 0.004),
-               "the first known download fraction always publishes")
-        expect(!UpdateInstallerSupport.progressStepAdvanced(from: 0.011, to: 0.019),
-               "fractions inside the same percent stay quiet")
-        expect(UpdateInstallerSupport.progressStepAdvanced(from: 0.019, to: 0.021),
-               "crossing into the next percent publishes")
-        expect(!UpdateInstallerSupport.progressStepAdvanced(from: 0.5, to: 0.5),
-               "an unchanged fraction stays quiet")
-
-        let updateCeiling = UpdateInstallerSupport.downloadCeilingBytes
-        expect(UpdateInstallerSupport.downloadByteLimit(expectedBytes: 9_638_011) == 9_638_011,
-               "a download stops at the size the release advertises")
-        expect(UpdateInstallerSupport.downloadByteLimit(expectedBytes: nil) == updateCeiling,
-               "an asset with no size still stops at the ceiling")
-        expect(UpdateInstallerSupport.downloadByteLimit(expectedBytes: 0) == updateCeiling,
-               "a zero size is not a limit of zero")
-        expect(UpdateInstallerSupport.downloadByteLimit(expectedBytes: updateCeiling + 1) == updateCeiling,
-               "an advertised size beyond the ceiling cannot raise it")
-
-        expect(UpdateInstallerSupport.downloadIsUsable(status: 200,
-                                                       receivedBytes: 9_638_011,
-                                                       expectedBytes: 9_638_011),
-               "a complete asset download is handed to the installer")
-        expect(!UpdateInstallerSupport.downloadIsUsable(status: 404,
-                                                        receivedBytes: 1_200,
-                                                        expectedBytes: 9_638_011),
-               "an error page is refused whatever it contains")
-        expect(!UpdateInstallerSupport.downloadIsUsable(status: 200,
-                                                        receivedBytes: 4_000_000,
-                                                        expectedBytes: 9_638_011),
-               "a truncated body is refused")
-        expect(!UpdateInstallerSupport.downloadIsUsable(status: 200,
-                                                        receivedBytes: 0,
-                                                        expectedBytes: nil),
-               "an empty body is refused even with no advertised size")
-        expect(!UpdateInstallerSupport.downloadIsUsable(status: 200,
-                                                        receivedBytes: updateCeiling + 1,
-                                                        expectedBytes: nil),
-               "a body past the ceiling is refused with no advertised size")
-        expect(UpdateInstallerSupport.downloadIsUsable(status: 200,
-                                                       receivedBytes: 9_638_011,
-                                                       expectedBytes: nil),
-               "a plausible body with no advertised size is accepted")
-
         expect(SettingsSearchSupport.matches(query: "", title: "Monitor"),
                "a blank settings search matches everything")
         expect(SettingsSearchSupport.matches(query: "moni", title: "Monitor"),
@@ -6297,15 +6207,6 @@ struct MetricsTests {
         expect(bogusSaved.width == 772 && bogusSaved.height == 838,
                "a saved size below the minimum falls back to the default")
 
-        expect(UpdateInstallerSupport.shouldForceAdminInstall(afterFailureCode: "fail-copy"),
-               "a copy failure retries through the admin prompt")
-        expect(UpdateInstallerSupport.shouldForceAdminInstall(afterFailureCode: "fail-swap"),
-               "a swap failure retries through the admin prompt")
-        expect(!UpdateInstallerSupport.shouldForceAdminInstall(afterFailureCode: "fail-verify"),
-               "a verification failure is not a permission problem")
-        expect(!UpdateInstallerSupport.shouldForceAdminInstall(afterFailureCode: nil),
-               "no remembered failure means the normal path")
-
         let hiddenLayout = WindowLayoutAction.hiddenActions(from: "leftHalf, restore,bogus")
         expect(hiddenLayout == [.leftHalf, .restore],
                "hidden layout actions parse names and drop unknown ones")
@@ -6331,59 +6232,6 @@ struct MetricsTests {
                "a smaller output does not")
         expect(!MediaSupport.outputGrew(originalBytes: 0, outputBytes: 12_000),
                "an unknown original size never triggers the grew caption")
-
-        expect(UpdateInstallerSupport.shellSingleQuoted("/Applications/My App.app")
-                   == "'/Applications/My App.app'",
-               "shell quoting wraps paths with spaces")
-        expect(UpdateInstallerSupport.shellSingleQuoted("it's") == "'it'\\''s'",
-               "shell quoting survives embedded single quotes")
-        expect(UpdateInstallerSupport.installFailureCode(fromMarker: "ok\n") == nil,
-               "an ok marker is not a failure")
-        expect(UpdateInstallerSupport.installFailureCode(fromMarker: " fail-verify\n") == "fail-verify",
-               "a fail marker surfaces its step code")
-        expect(UpdateInstallerSupport.installFailureCode(fromMarker: "") == nil,
-               "an empty marker is not a failure")
-        expect(UpdateInstallerSupport.runsFromImmutableLocation(
-                   appPath: "/private/var/folders/ab/xyz/T/AppTranslocation/1F2/d/Vorssaint.app",
-                   volumeIsReadOnly: { _ in false }),
-               "translocated apps are flagged as not updatable in place")
-        expect(UpdateInstallerSupport.runsFromImmutableLocation(appPath: "/Volumes/Vorssaint/Vorssaint.app",
-                                                                volumeIsReadOnly: { _ in true }),
-               "apps on a read-only volume (the DMG) are flagged as not updatable in place")
-        expect(!UpdateInstallerSupport.runsFromImmutableLocation(appPath: "/Volumes/ExternalSSD/Vorssaint.app",
-                                                                 volumeIsReadOnly: { _ in false }),
-               "apps on a writable external volume stay updatable in place")
-        let installerScript = UpdateInstallerSupport.installerScript()
-        for step in ["fail-tempdir", "fail-mount", "fail-no-app-in-dmg",
-                     "fail-copy", "fail-verify", "fail-swap", "note ok"] {
-            expect(installerScript.contains(step),
-                   "installer script reports the \(step) step")
-        }
-        expect(installerScript.contains("spctl --status"),
-               "installer script skips Gatekeeper assessment when the user disabled it")
-        expect(installerScript.contains("chown -R"),
-               "an elevated install hands the bundle back to the user")
-        expect(installerScript.contains("update-old.$PID"),
-               "the swap backup name is unique per run so a stale root-owned one never blocks it")
-        expect(installerScript.contains("launchctl asuser"),
-               "installer script relaunches as the user when running as root")
-        expect(installerScript.contains("$RESULT.progress") && installerScript.contains("finalize"),
-               "installer markers stay in a progress file until the run finishes")
-        expect(installerScript.contains("/usr/bin/sudo -n -u \"#$ASUSER\" /bin/sh -c")
-                && installerScript.contains("'/bin/echo \"$1\" > \"$2.progress\"' marker \"$1\" \"$RESULT\"")
-                && installerScript.contains("/usr/bin/sudo -n -u \"#$ASUSER\" /bin/mv -f")
-                && !installerScript.contains("note() { /bin/echo \"$1\" > \"$RESULT.progress\""),
-               "elevated marker writes drop to the original user's credentials")
-        let elevated = UpdateInstallerSupport.elevatedInstallCommand(
-            appPath: "/Applications/Vorssaint.app",
-            dmgPath: "/tmp/Vorssaint-update.dmg",
-            pid: 123,
-            resultPath: "/tmp/result",
-            uid: 501)
-        expect(elevated.contains("nohup") && elevated.hasSuffix("&"),
-               "elevated installer detaches so the app can quit")
-        expect(elevated.contains("'/Applications/Vorssaint.app'"),
-               "elevated installer passes the app path quoted for the shell")
 
         // MARK: Launch at login reconciliation
 
@@ -7958,7 +7806,7 @@ struct MetricsTests {
                "App Switcher ignores clicks while a quick switch shows no panel")
         let searchRecords = [
             SwitcherSearchRecord(id: "alpha", title: "Inbox", appName: "Alpha"),
-            SwitcherSearchRecord(id: "beta", title: "Vorssaint Roadmap", appName: "Beta"),
+            SwitcherSearchRecord(id: "beta", title: "Woosh Roadmap", appName: "Beta"),
             SwitcherSearchRecord(id: "gamma", title: "Café notes", appName: "Gamma"),
         ]
         expect(SwitcherSupport.filteredSearchIDs(records: searchRecords, query: "") == ["alpha", "beta", "gamma"],
@@ -7998,7 +7846,7 @@ struct MetricsTests {
         ![Menu bar temperature metrics](Resources/Images/menu-bar-temperature-metrics.png)
 
         ### Website
-        - Official site: [vorssaint.com](https://vorssaint.com).
+        - Official site: [woosh.com](https://woosh.com).
 
         ## [2.17.1] - 2026-06-17
 
@@ -8037,19 +7885,6 @@ struct MetricsTests {
                "release notes preserve an unheaded release-body summary paragraph")
         expect(previewNotes.sections.first?.paragraphItems.first == "A short release summary from the GitHub release body.",
                "release notes keep summary text before the first subsection")
-        let githubReleaseBodyWithFooter = """
-        ### Fixed
-        - Update preview stays focused on changes.
-
-        Signed with an Apple Developer ID and notarized by Apple, so it downloads and opens normally. Requires macOS 14 or later. Open the .dmg below and drag Vorssaint to Applications.
-        """
-        let inAppUpdateBody = ReleaseNotes.inAppUpdateNotes(from: githubReleaseBodyWithFooter) ?? ""
-        expect(!inAppUpdateBody.contains("Signed with an Apple Developer ID"),
-               "in-app update notes remove the GitHub installation footer")
-        let githubPreviewNotes = ReleaseNotes.notes(for: "2.17.4",
-                                                    changelog: "## [2.17.4]\n\n" + inAppUpdateBody)
-        expect(githubPreviewNotes.sections.first?.bulletItems == ["Update preview stays focused on changes."],
-               "in-app update notes keep release changes after removing the footer")
 
         // MARK: URL cleaning
 
@@ -8474,17 +8309,8 @@ struct MetricsTests {
                                 strings.qrResultTitle, strings.qrResultCopy, strings.qrResultOpen]
             expect(ocrQRStrings.allSatisfy { !$0.isEmpty && !$0.contains("—") },
                    "\(prefix) screen QR strings are present without em dash")
-            let highlightsStrings = [strings.highlightsTitle, strings.highlightsTitleClipboardRedesign,
-                                     strings.highlightsCaptionDockPreview,
-                                     strings.highlightsCaptionScreenshot,
-                                     strings.highlightsCaptionSnippetLibrary,
-                                     strings.highlightsCaptionCapturePalette,
-                                     strings.highlightsCaptionClipboardRedesign,
-                                     strings.highlightsConfigure,
-                                     strings.highlightsTry, strings.highlightsSeeAll,
-                                     strings.reviewIntro, strings.reviewHighlights]
-            expect(highlightsStrings.allSatisfy { !$0.isEmpty && !$0.contains("—") },
-                   "\(prefix) update highlights strings are present without em dash")
+            expect(!strings.reviewIntro.isEmpty && !strings.reviewIntro.contains("—"),
+                   "\(prefix) review intro string is present without em dash")
             let officialHomebrewIntroStrings = [
                 strings.homebrewOfficialIntroTitle,
                 strings.homebrewOfficialIntroMessage,
@@ -8492,7 +8318,6 @@ struct MetricsTests {
                 strings.homebrewOfficialIntroMigrationTitle,
                 strings.homebrewOfficialIntroMigrationMessage,
                 strings.homebrewOfficialIntroCopyButton,
-                strings.supportIntroDoneButton,
             ]
             expect(officialHomebrewIntroStrings.allSatisfy { !$0.isEmpty },
                    "\(prefix) official Homebrew intro is complete")
@@ -8502,16 +8327,10 @@ struct MetricsTests {
                 strings.donateHeading,
                 strings.donateMessage,
                 strings.donateButton,
-                strings.supportIntroTitle,
-                strings.supportIntroMessage,
                 strings.supportIntroStarButton,
                 strings.supportIntroStarMessage,
-                strings.supportIntroCoffeeButton,
                 strings.discordIntroTitle,
                 strings.discordIntroMessage,
-                strings.discordIntroBenefitHelp,
-                strings.discordIntroBenefitFeedback,
-                strings.discordIntroBenefitPreviews,
                 strings.discordIntroJoinButton,
                 strings.communityIntroTitle,
                 strings.communityIntroMessage,
@@ -8519,8 +8338,7 @@ struct MetricsTests {
             ]
             expect(supportCommunityStrings.allSatisfy { !$0.isEmpty && !$0.contains("—") },
                    "\(prefix) support and community strings are complete without em dash")
-            expect(strings.donateButton.contains("Buy Me a Coffee")
-                   && strings.supportIntroCoffeeButton.contains("Buy Me a Coffee"),
+            expect(strings.donateButton.contains("Buy Me a Coffee"),
                    "\(prefix) financial support points only to Buy Me a Coffee")
             expect(strings.supportIntroStarMessage.localizedCaseInsensitiveContains("GitHub")
                    && strings.discordIntroJoinButton.localizedCaseInsensitiveContains("Discord"),
@@ -8550,10 +8368,6 @@ struct MetricsTests {
                        && strings.discordIntroMessage.contains("em desenvolvimento"),
                        "Portuguese Discord introduction says the community is new and in development")
             }
-            expect(!strings.updateShowcaseTitle.isEmpty, "\(prefix) update showcase title is present")
-            expect(!strings.updateShowcaseMessage.isEmpty, "\(prefix) update showcase message is present")
-            expect(!strings.updateShowcaseUnavailable.isEmpty, "\(prefix) update showcase fallback is present")
-            expect(!strings.updateShowcaseRestart.isEmpty, "\(prefix) update showcase restart control is present")
             expect(!strings.homebrewConfirmUpgradeAllTitle.isEmpty, "\(prefix) Homebrew update all confirmation title is present")
             expect(!strings.homebrewConfirmUpgradeAllBody.isEmpty, "\(prefix) Homebrew update all confirmation body is present")
             expect(!strings.homebrewConfirmUpdateHomebrewTitle.isEmpty, "\(prefix) Homebrew update Homebrew confirmation title is present")
@@ -8598,7 +8412,7 @@ struct MetricsTests {
         expect(bundleLocalizations.contains("tr"), "Info.plist declares Turkish as a bundle localization")
         expect(bundleLocalizations.contains("ko"), "Info.plist declares Korean as a bundle localization")
         let baseAudioPrompt = infoPlist?["NSAudioCaptureUsageDescription"] as? String ?? ""
-        expect(baseAudioPrompt.contains("Vorssaint taps individual app audio"),
+        expect(baseAudioPrompt.contains("Woosh taps individual app audio"),
                "base audio permission prompt is an English fallback")
         let organizerFolderPromptKeys = [
             "NSDesktopFolderUsageDescription", "NSDocumentsFolderUsageDescription",
@@ -8980,7 +8794,7 @@ struct MetricsTests {
 
         // MARK: Features hub catalog
 
-        expect(AppFeature.allCases.count == 55, "feature catalog has 55 features")
+        expect(AppFeature.allCases.count == 56, "feature catalog has 56 features")
         expect(Set(AppFeature.allCases.map(\.rawValue)).count == AppFeature.allCases.count,
                "feature ids are unique")
         expect(AppFeature.allCases.map(\.rawValue) == [
@@ -8989,7 +8803,7 @@ struct MetricsTests {
             "keyboardDebounce", "textSnippets", "superKey",
             "clipboardHistory", "pastePlain", "finderCutPaste", "finderRename", "shelf", "urlCleaner",
             "diskImageInstaller",
-            "mixer", "soundOutputSwitcher", "micMute", "musicBlock",
+            "mixer", "soundOutputSwitcher", "micMute", "musicBlock", "apple_music_discord",
             "keepAwake", "brightness", "extraBrightness",
             "quickLauncher", "quickToggles", "colorPicker", "screenOCR", "cleaningMode", "mediaTools",
             "cleaner", "uninstaller", "homebrew", "appUpdates", "screenshot", "cameraPreview",
@@ -9022,7 +8836,7 @@ struct MetricsTests {
             "appManagement",
         ], "permission portal contains every supported permission")
         let onboardingViewSource = (try? String(
-            contentsOfFile: "Sources/Vorssaint/UI/Onboarding/OnboardingView.swift",
+            contentsOfFile: "Sources/Woosh/UI/Onboarding/OnboardingView.swift",
             encoding: .utf8)) ?? ""
         let additionalPermissionsAlignment =
             #"DisclosureGroup\(isExpanded: \$showingOtherPermissions\) \{\s+"#
@@ -9342,7 +9156,7 @@ struct MetricsTests {
                 && decodedLegacyFanSnapshot?.temperatures == nil,
                "fan snapshots remain compatible with an older installed helper")
 
-        let fanMigrationSuite = "com.vorssaint.tests.fan-migration.\(UUID().uuidString)"
+        let fanMigrationSuite = "com.woosh.tests.fan-migration.\(UUID().uuidString)"
         if let fanMigration = UserDefaults(suiteName: fanMigrationSuite) {
             fanMigration.set(true, forKey: DefaultsKey.monitorShowFanControlBeta)
             Defaults.migrateFanControlVisibility(in: fanMigration)
@@ -9698,7 +9512,7 @@ struct MetricsTests {
                "WindowServer is protected")
         expect(KillProcessSupport.isProtected(pid: 9999, name: "loginwindow", path: "/System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow"),
                "loginwindow is protected")
-        expect(KillProcessSupport.isProtected(pid: ProcessInfo.processInfo.processIdentifier, name: "Vorssaint"),
+        expect(KillProcessSupport.isProtected(pid: ProcessInfo.processInfo.processIdentifier, name: "Woosh"),
                "current app PID is protected")
         expect(!KillProcessSupport.isProtected(pid: 12345, name: "Safari", path: "/Applications/Safari.app/Contents/MacOS/Safari"),
                "ordinary user app is not protected")
@@ -9860,7 +9674,7 @@ struct MetricsTests {
                    !$0.permissions.contains(.accessibility)
                },
                "battery and quiet needs no accessibility permission at all")
-        let firstRunSuiteName = "com.vorssaint.tests.first-run.\(UUID().uuidString)"
+        let firstRunSuiteName = "com.woosh.tests.first-run.\(UUID().uuidString)"
         if let firstRunDefaults = UserDefaults(suiteName: firstRunSuiteName) {
             firstRunDefaults.register(defaults: AppFeature.availabilityDefaults)
             FeaturePreset.prepareFirstRunAvailability(in: firstRunDefaults)
@@ -10787,46 +10601,46 @@ struct MetricsTests {
 
         let ownScreenshotWindows: Set<CGWindowID> = [11, 12, 13]
         let protectedScreenshotWindows: Set<CGWindowID> = [12, 99]
-        expect(Defaults.registeredDefaults[DefaultsKey.screenshotHideVorssaintWindows]
+        expect(Defaults.registeredDefaults[DefaultsKey.screenshotHideWooshWindows]
                 as? Bool == true,
-               "screenshots hide Vorssaint windows by default")
+               "screenshots hide Woosh windows by default")
         expect(SettingsBackupSupport.exportKeys().contains(
-            DefaultsKey.screenshotHideVorssaintWindows),
+            DefaultsKey.screenshotHideWooshWindows),
                "the screenshot window visibility preference travels in backups")
         expect(ScreenshotCapturePolicy.excludedWindowIDs(
-            hideVorssaintWindows: true,
+            hideWooshWindows: true,
             ownWindowIDs: ownScreenshotWindows,
             protectedWindowIDs: protectedScreenshotWindows
         ) == ownScreenshotWindows,
-        "screenshot hiding Vorssaint excludes every own window")
+        "screenshot hiding Woosh excludes every own window")
         expect(ScreenshotCapturePolicy.excludedWindowIDs(
-            hideVorssaintWindows: false,
+            hideWooshWindows: false,
             ownWindowIDs: ownScreenshotWindows,
             protectedWindowIDs: protectedScreenshotWindows
         ) == [12],
-        "screenshot keeps protected windows excluded while Vorssaint is visible")
+        "screenshot keeps protected windows excluded while Woosh is visible")
         expect(ScreenshotCapturePolicy.canPickWindow(
             7,
             isOwnWindow: false,
-            hideVorssaintWindows: true,
+            hideWooshWindows: true,
             protectedWindowIDs: protectedScreenshotWindows
         ), "screenshot can always pick an ordinary external window")
         expect(!ScreenshotCapturePolicy.canPickWindow(
             11,
             isOwnWindow: true,
-            hideVorssaintWindows: true,
+            hideWooshWindows: true,
             protectedWindowIDs: protectedScreenshotWindows
-        ), "screenshot cannot pick a Vorssaint window while hiding them")
+        ), "screenshot cannot pick a Woosh window while hiding them")
         expect(ScreenshotCapturePolicy.canPickWindow(
             11,
             isOwnWindow: true,
-            hideVorssaintWindows: false,
+            hideWooshWindows: false,
             protectedWindowIDs: protectedScreenshotWindows
-        ), "screenshot can pick an ordinary Vorssaint window when visible")
+        ), "screenshot can pick an ordinary Woosh window when visible")
         expect(!ScreenshotCapturePolicy.canPickWindow(
             12,
             isOwnWindow: true,
-            hideVorssaintWindows: false,
+            hideWooshWindows: false,
             protectedWindowIDs: protectedScreenshotWindows
         ), "screenshot cannot pick its own protected capture UI")
 
@@ -11176,25 +10990,25 @@ struct MetricsTests {
             for: .screenshot,
             screenshotFreeze: false,
             screenshotIncludePointer: true,
-            screenshotHideVorssaintWindows: true)
+            screenshotHideWooshWindows: true)
         let recorderPolicy = ScreenshotSupport.unifiedCapturePolicy(
             for: .recording,
             screenshotFreeze: false,
             screenshotIncludePointer: true,
-            screenshotHideVorssaintWindows: true)
+            screenshotHideWooshWindows: true)
         let textPolicy = ScreenshotSupport.unifiedCapturePolicy(
             for: .text,
             screenshotFreeze: false,
             screenshotIncludePointer: true,
-            screenshotHideVorssaintWindows: true)
+            screenshotHideWooshWindows: true)
         expect(liveScreenshotPolicy == .init(freeze: false, includePointer: true,
-                                             hideVorssaintWindows: true,
+                                             hideWooshWindows: true,
                                              usesGeometry: false)
                 && recorderPolicy == .init(freeze: true, includePointer: false,
-                                           hideVorssaintWindows: false,
+                                           hideWooshWindows: false,
                                            usesGeometry: true)
                 && textPolicy == .init(freeze: true, includePointer: false,
-                                       hideVorssaintWindows: true,
+                                       hideWooshWindows: true,
                                        usesGeometry: false),
                "switching capture mode rebuilds the frozen frame, pointer and window policy")
         expect(ScreenshotSupport.captureGuideIsVisible(pointerOnDisplay: true,
@@ -11211,16 +11025,16 @@ struct MetricsTests {
                                                             capturePending: false),
                "the capture chooser disappears for the whole drag and while capture is pending")
         let captureSelectionSource = (try? String(
-            contentsOfFile: "Sources/Vorssaint/Services/QuickTools/ScreenshotSelectionController.swift",
+            contentsOfFile: "Sources/Woosh/Services/QuickTools/ScreenshotSelectionController.swift",
             encoding: .utf8)) ?? ""
         expect(captureSelectionSource.contains(
             "override func mouseExited(with event: NSEvent) {\n        refreshGuideVisibility()"),
                "system chrome cannot hide the capture chooser while the pointer remains on its display")
         expect(captureSelectionSource.contains(
-            "let height: CGFloat = screenCaptureOptions != nil\n            ? 146\n            : 72")
+            "let height: CGFloat = screenCaptureOptions != nil\n            ? 74\n            : 52")
                 && captureSelectionSource.contains(
-                    ".opacity(options.selectedTool == .recording ? 1 : 0)"),
-               "capture modes reserve the recording controls' height so the chooser never jumps")
+                    "if options.selectedTool == .recording {"),
+               "capture chooser uses compact height and conditional recording controls")
 
         let cocoa = ScreenshotSupport.cocoaRect(fromWindowServer: CGRect(x: 10, y: 30, width: 200, height: 100),
                                                 mainScreenHeight: 900)
@@ -11992,7 +11806,7 @@ struct MetricsTests {
 
         // Muting every microphone, not just the one the Mac is set to: an app
         // pointed at a device of its own has to go silent too.
-        expect(MicMuteSupport.isOwnDevice(name: "Vorssaint Mixer")
+        expect(MicMuteSupport.isOwnDevice(name: "Woosh Mixer")
                 && !MicMuteSupport.isOwnDevice(name: "MacBook Air Microphone"),
                "the mute skips the app's own mixing device and no other")
         expect(!MicMuteSupport.shouldSaveVolume(nil)
@@ -12806,9 +12620,8 @@ struct MetricsTests {
         expect(!backupKeys.contains(DefaultsKey.startupDidNotFinish),
                "the backup never carries a note about a start that did not finish")
         expect(backupKeys.contains(DefaultsKey.hasOnboarded)
-                && backupKeys.contains(DefaultsKey.featuresOnboardingVersion)
-                && backupKeys.contains(DefaultsKey.lastUpdateIntroVersion),
-               "a restored Mac does not replay onboarding or the intros already seen")
+                && backupKeys.contains(DefaultsKey.featuresOnboardingVersion),
+               "a restored Mac does not replay onboarding already seen")
         let backupPayload = SettingsBackupSupport.payload(appVersion: "test") { key in
             key == DefaultsKey.switcherEnabled ? true : nil
         }
@@ -13049,12 +12862,12 @@ struct MetricsTests {
         expect(packageRows.allSatisfy { $0.canInstallInPlace },
                "package rows can be installed on the spot")
         let ownPackageRows = AppUpdatesSupport.packageUpdates(
-            outdated: [caskUpdate("vorssaint", installed: "3.1.12", current: "3.2.0")],
+            outdated: [caskUpdate("woosh", installed: "3.1.12", current: "3.2.0")],
             installed: [],
-            ignoredTokens: ["vorssaint"],
+            ignoredTokens: ["woosh"],
             apps: [])
         expect(ownPackageRows.isEmpty,
-               "the app update list never offers to replace Vorssaint through its own package")
+               "the app update list never offers to replace Woosh through its own package")
 
         let storeApps = [
             AppUpdatesSupport.InstalledApp(name: "Blocker", bundleID: "net.example.blocker",
@@ -13865,10 +13678,10 @@ struct MetricsTests {
         expect(Defaults.registeredDefaults[DefaultsKey.panelUtilityScreenRecorder] as? Bool == true,
                "the screen recorder panel tile ships visible like its siblings")
         let quickLauncherServiceSource = (try? String(
-            contentsOfFile: "Sources/Vorssaint/Services/QuickTools/QuickLauncherService.swift",
+            contentsOfFile: "Sources/Woosh/Services/QuickTools/QuickLauncherService.swift",
             encoding: .utf8)) ?? ""
         let quickLauncherViewSource = (try? String(
-            contentsOfFile: "Sources/Vorssaint/UI/QuickLauncher/QuickLauncherView.swift",
+            contentsOfFile: "Sources/Woosh/UI/QuickLauncher/QuickLauncherView.swift",
             encoding: .utf8)) ?? ""
         expect(quickLauncherServiceSource.contains("case .screenRecorder: return .screenRecorder")
                 && quickLauncherServiceSource.contains("ScreenRecorderService.shared.toggle()")
@@ -13886,7 +13699,7 @@ struct MetricsTests {
                 && !extraCloseNeedsDemotion && windowRetention.count == 0,
                "user-facing windows share one balanced app activation lifetime")
         let appDelegateSource = (try? String(
-            contentsOfFile: "Sources/Vorssaint/App/AppDelegate.swift",
+            contentsOfFile: "Sources/Woosh/App/AppDelegate.swift",
             encoding: .utf8)) ?? ""
         expect(appDelegateSource.contains("if !settingsKeepsAppRegular {")
                 && appDelegateSource.contains("WindowActivationPolicy.retain()")
@@ -14097,7 +13910,7 @@ struct MetricsTests {
                "a recording being written right now has no file yet and is left alone")
 
         let directSaveRoot = FileManager.default.temporaryDirectory
-            .appendingPathComponent("vorssaint-recorder-save-\(UUID().uuidString)",
+            .appendingPathComponent("woosh-recorder-save-\(UUID().uuidString)",
                                     isDirectory: true)
         try? FileManager.default.createDirectory(at: directSaveRoot,
                                                  withIntermediateDirectories: true)
@@ -15040,10 +14853,10 @@ struct MetricsTests {
         expect(CommandBarLinks.expand("https://x.com/{clipboard}", kind: .link,
                                       clipboard: "a+b") == "https://x.com/a%2Bb",
                "a plus sign inside a search is escaped, not read as a space")
-        expect(CommandBarLinks.trailingArgument(query: "gh vorssaint utils", name: "gh")
-                == "vorssaint utils",
+        expect(CommandBarLinks.trailingArgument(query: "gh woosh utils", name: "gh")
+                == "woosh utils",
                "what comes after the name is what the saved search opens with")
-        expect(CommandBarLinks.trailingArgument(query: "GH Vorssaint", name: "gh") == "Vorssaint",
+        expect(CommandBarLinks.trailingArgument(query: "GH Woosh", name: "gh") == "Woosh",
                "the name is matched without case; the argument keeps its own")
         expect(CommandBarLinks.trailingArgument(query: "ghost writer", name: "gh") == nil
                 && CommandBarLinks.trailingArgument(query: "gh", name: "gh") == nil,
@@ -15092,8 +14905,8 @@ struct MetricsTests {
         expect(CommandBarLinks.revealPath(for: CommandBarLink(name: "day", kind: .place,
                                                               destination: "~/Notes/{date}.md")) == nil,
                "a place still holding a placeholder is a different file every time it runs")
-        expect(CommandBarLinks.rankingTitle(name: "gh", query: "gh vorssaint utils")
-                == "gh vorssaint utils",
+        expect(CommandBarLinks.rankingTitle(name: "gh", query: "gh woosh utils")
+                == "gh woosh utils",
                "once an argument follows the name, the row is scored against the whole query")
         expect(CommandBarLinks.rankingTitle(name: "gh", query: "gh") == "gh",
                "the name alone still scores against its own name")
@@ -15103,10 +14916,10 @@ struct MetricsTests {
         // the list on the first word of the argument, which is the moment it
         // was about to run.
         expect(CommandBarSearch.score(title: "gh", keywords: "Link",
-                                      query: "gh vorssaint utils") == nil
+                                      query: "gh woosh utils") == nil
                 && CommandBarSearch.score(
-                    title: CommandBarLinks.rankingTitle(name: "gh", query: "gh vorssaint utils"),
-                    keywords: "Link", query: "gh vorssaint utils") != nil,
+                    title: CommandBarLinks.rankingTitle(name: "gh", query: "gh woosh utils"),
+                    keywords: "Link", query: "gh woosh utils") != nil,
                "a saved search stays in the list while what to look for is typed")
 
         expect(CommandBarLink.Kind.script.symbolName == "terminal",
@@ -15265,6 +15078,107 @@ struct MetricsTests {
                 ScreenCaptureTool.allCases.contains { $0.dedicatedShortcut?.role == role }
                },
                "no capture tool's shortcut row is left without something to register it")
+
+        // MARK: Apple Music Discord Rich Presence
+
+        expectEqual(DiscordMusicPresenceSupport.sanitizedClientID(nil),
+                    DiscordMusicPresenceSupport.defaultClientID,
+                    "missing Discord Client ID falls back to the default")
+        expectEqual(DiscordMusicPresenceSupport.sanitizedClientID("not-digits"),
+                    DiscordMusicPresenceSupport.defaultClientID,
+                    "malformed Discord Client ID falls back to the default")
+        expectEqual(DiscordMusicPresenceSupport.sanitizedClientID(" 123456789012345678 "),
+                    "123456789012345678",
+                    "valid numeric Discord Client ID is preserved trimmed")
+        expect(!DiscordMusicPresenceSupport.isValidCustomClientID("abc123")
+               && DiscordMusicPresenceSupport.isValidCustomClientID(""),
+               "custom Client ID validator accepts empty or valid numeric snowflake")
+
+        let parsedNotif = DiscordMusicPresenceSupport.parseNotificationUserInfo([
+            "Player State": "Playing",
+            "Name": "Track One",
+            "Artist": "Artist Name",
+            "Album": "Album Title",
+            "Total Time": NSNumber(value: 215_000),
+            "Persistent ID": "ABCD1234",
+        ])
+        expect(parsedNotif?.state == .playing
+               && parsedNotif?.title == "Track One"
+               && parsedNotif?.artist == "Artist Name"
+               && parsedNotif?.album == "Album Title"
+               && parsedNotif?.durationSeconds == 215
+               && parsedNotif?.persistentID == "ABCD1234",
+               "Apple Music notification userInfo parses track metadata and ms duration")
+
+        let parsedScript = DiscordMusicPresenceSupport.parseAppleScriptStateOutput(
+            "playing\t42,5\t180,25\tSong Title\tArtist\tAlbum\tPID99"
+        )
+        expect(parsedScript?.snapshot.state == .playing
+               && parsedScript?.positionSeconds == 42.5
+               && parsedScript?.snapshot.durationSeconds == 180.25
+               && parsedScript?.snapshot.persistentID == "PID99",
+               "AppleScript playback output parses decimal comma locales")
+
+        let tsNow = Date(timeIntervalSince1970: 1_700_000_100)
+        let windowTS = DiscordMusicPresenceSupport.playbackTimestamps(
+            positionSeconds: 40,
+            durationSeconds: 180,
+            now: tsNow
+        )
+        expect(windowTS.startUnix == 1_700_000_060 && windowTS.endUnix == 1_700_000_240,
+               "playback timestamps compute exact start and end unix seconds")
+        expect(!DiscordMusicPresenceSupport.shouldPublishUpdate(
+            previousTrackKey: "pid:1",
+            previousStartUnix: 1000,
+            currentTrackKey: "pid:1",
+            currentStartUnix: 1002
+        ), "small timing jitter on the same track is ignored")
+        expect(DiscordMusicPresenceSupport.shouldPublishUpdate(
+            previousTrackKey: "pid:1",
+            previousStartUnix: 1000,
+            currentTrackKey: "pid:1",
+            currentStartUnix: 1010
+        ), "seeking triggers a fresh activity update")
+
+        let testPayload = Data("{\"cmd\":\"PING\"}".utf8)
+        let framed = DiscordMusicPresenceSupport.encodeIPCFrame(opcode: .frame, payload: testPayload)
+        let header = DiscordMusicPresenceSupport.decodeIPCFrameHeader(framed.prefix(8))
+        expect(header?.opcode == 1 && header?.length == UInt32(testPayload.count),
+               "Discord IPC frame header encodes little-endian opcode and length")
+
+        if let oneCharTrack = parsedNotif.map({ _ in
+            DiscordMusicPresenceSupport.TrackSnapshot(
+                state: .playing, title: "X", artist: "A", album: "My Album",
+                durationSeconds: 60, persistentID: "p1", storeID: ""
+            )
+        }),
+           let activityJSON = DiscordMusicPresenceSupport.buildSetActivityPayload(
+               pid: 99,
+               nonce: "n1",
+               track: oneCharTrack,
+               metadata: nil,
+               startUnix: 1000,
+               endUnix: 1060
+           ),
+           let parsedActivity = try? JSONSerialization.jsonObject(with: activityJSON) as? [String: Any],
+           let args = parsedActivity["args"] as? [String: Any],
+           let activity = args["activity"] as? [String: Any] {
+            expect((activity["type"] as? Int) == 2
+                   && (activity["status_display_type"] as? Int) == 1
+                   && (activity["details"] as? String)?.count ?? 0 >= 2
+                   && (activity["state"] as? String) == "A ",
+                   "SET_ACTIVITY uses Listening type 2, state status display type 1 (artist), and pads single-character RPC fields")
+        } else {
+            expect(false, "SET_ACTIVITY payload serializes valid JSON")
+        }
+
+        let ipcPaths = DiscordMusicPresenceSupport.ipcSocketPaths(
+            environment: ["TMPDIR": "/var/folders/xx/"],
+            home: "/Users/tester"
+        )
+        expect(ipcPaths.first == "/var/folders/xx/discord-ipc-0"
+               && ipcPaths.contains("/tmp/discord-ipc-0"),
+               "IPC socket path discovery checks TMPDIR before /tmp fallback")
 
         // MARK: Result
 

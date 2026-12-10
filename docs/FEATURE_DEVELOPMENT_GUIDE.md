@@ -6,8 +6,8 @@ Esta guía contiene la arquitectura completa, la ubicación exacta de cada archi
 
 ## 1. Visión General del Proyecto
 
-- **Nombre de la App:** Woosh (anteriormente Vorssaint).
-- **Módulo Swift:** `Vorssaint` (ubicado en `Sources/Vorssaint/`).
+- **Nombre de la App:** Woosh (anteriormente Woosh).
+- **Módulo Swift:** `Woosh` (ubicado en `Sources/Woosh/`).
 - **Tecnología:** Swift nativo + SwiftUI + AppKit + CoreGraphics / SkyLight. Sin dependencias externas pesadas.
 - **Sistema de Compilación:**
   - Build normal: `./build.sh` (genera el bundle firmado en `build/stage/Woosh.app`).
@@ -19,7 +19,7 @@ Esta guía contiene la arquitectura completa, la ubicación exacta de cada archi
 ## 2. Mapa de Directorios y Archivos Clave
 
 ```text
-Sources/Vorssaint/
+Sources/Woosh/
 ├── Core/
 │   ├── FeatureCatalog.swift         <-- Registro central del enum AppFeature, grupos y metadatos
 │   ├── Defaults.swift               <-- Claves de UserDefaults y valores por defecto
@@ -48,7 +48,7 @@ Sources/Vorssaint/
 Sigue estos 7 pasos en este orden exacto. La arquitectura del proyecto está tipada exhaustivamente, por lo que el compilador te guiará si falta algún paso.
 
 ### Paso 1: Registrar la Característica en el Catálogo
-**Archivo:** `Sources/Vorssaint/Core/FeatureCatalog.swift`
+**Archivo:** `Sources/Woosh/Core/FeatureCatalog.swift`
 1. Añade tu caso al enum `AppFeature`:
    ```swift
    enum AppFeature: String, CaseIterable {
@@ -64,7 +64,7 @@ Sigue estos 7 pasos en este orden exacto. La arquitectura del proyecto está tip
 ---
 
 ### Paso 2: Registrar Claves y Valores por Defecto en UserDefaults
-**Archivo:** `Sources/Vorssaint/Core/Defaults.swift`
+**Archivo:** `Sources/Woosh/Core/Defaults.swift`
 1. Declara la clave en `enum DefaultsKey`:
    ```swift
    static let miFeatureEnabled = "mi_feature_enabled"
@@ -79,7 +79,7 @@ Sigue estos 7 pasos en este orden exacto. La arquitectura del proyecto está tip
 ---
 
 ### Paso 3: Crear el Servicio de Fondo (Backend Logic)
-**Directorio:** `Sources/Vorssaint/Services/[MiFeature]/MiFeatureService.swift`
+**Directorio:** `Sources/Woosh/Services/[MiFeature]/MiFeatureService.swift`
 Estructura estándar de un servicio en Woosh:
 ```swift
 import AppKit
@@ -122,7 +122,7 @@ final class MiFeatureService: ObservableObject {
 ---
 
 ### Paso 4: Enlazar el Servicio al Ciclo de Vida del Runtime
-**Archivo:** `Sources/Vorssaint/App/FeatureRuntime.swift`
+**Archivo:** `Sources/Woosh/App/FeatureRuntime.swift`
 En el diccionario `private static let bindings: [AppFeature: () -> Void]`:
 ```swift
 .miFeature: { MiFeatureService.shared.syncWithPreferences() },
@@ -132,7 +132,7 @@ En el diccionario `private static let bindings: [AppFeature: () -> Void]`:
 ---
 
 ### Paso 5: Registrar la Navegación y Destino de Ajustes
-**Archivo:** `Sources/Vorssaint/UI/Settings/FeatureVisibilitySupport.swift`
+**Archivo:** `Sources/Woosh/UI/Settings/FeatureVisibilitySupport.swift`
 1. Añade la página al enum `SettingsPage`:
    ```swift
    enum SettingsPage: Hashable {
@@ -148,7 +148,7 @@ En el diccionario `private static let bindings: [AppFeature: () -> Void]`:
 ---
 
 ### Paso 6: Registrar la Página en la Barra Lateral de Ajustes
-**Archivo:** `Sources/Vorssaint/UI/Settings/SettingsDirectory.swift`
+**Archivo:** `Sources/Woosh/UI/Settings/SettingsDirectory.swift`
 En `SettingsDirectory.sections(...)`, añade el ítem en la categoría adecuada:
 ```swift
 SettingsDirectoryItem(
@@ -162,7 +162,7 @@ SettingsDirectoryItem(
 ---
 
 ### Paso 7: Crear y Enlazar la Vista de Ajustes (UI)
-1. **Crear la vista:** `Sources/Vorssaint/UI/Settings/MiFeatureSettings.swift`
+1. **Crear la vista:** `Sources/Woosh/UI/Settings/MiFeatureSettings.swift`
    ```swift
    import SwiftUI
 
@@ -191,7 +191,7 @@ SettingsDirectoryItem(
        }
    }
    ```
-2. **Enlazar el router:** `Sources/Vorssaint/UI/Settings/SettingsView.swift`
+2. **Enlazar el router:** `Sources/Woosh/UI/Settings/SettingsView.swift`
    En el `switch page`:
    ```swift
    case .miFeature: MiFeatureSettings()

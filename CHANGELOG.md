@@ -7,7 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [3.3.3]
 
 ### Summary
-Vorssaint 3.3.3 adds full manual and temperature-based Fan Control, an opt-in Kill Process tool and keeps the
+Woosh 3.3.3 adds full manual and temperature-based Fan Control, an opt-in Kill Process tool and keeps the
 grouped App Switcher clear when moving between windows.
 
 ### Added
