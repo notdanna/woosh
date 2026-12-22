@@ -8,7 +8,7 @@ import Foundation
 /// below and the unit tests can reason about pages without pulling UI in.
 enum SettingsPage: Hashable {
     case general, features, energy, monitor
-    case mouse, switcher, instantSpaces, keyDebounce, superKey, cutPaste, autoQuit, cleaner, uninstaller, urlCleaner, homebrew, appUpdates, media, clipboard, windowLayout, shelf, quickTools, textSnippets, screenshot, radialMenu, commandBar, killProcess, oneThing, appleMusicDiscord
+    case mouse, switcher, instantSpaces, keyDebounce, superKey, cutPaste, autoQuit, cleaner, uninstaller, urlCleaner, homebrew, appUpdates, media, clipboard, windowLayout, shelf, quickTools, textSnippets, screenshot, radialMenu, commandBar, killProcess, oneThing, appleMusicDiscord, metooRemote
     case shortcuts, advanced, about, releaseNotes, support
 }
 
@@ -177,6 +177,8 @@ extension AppFeature {
             return FeatureSettingsDestination(.general, sectionAnchor: .musicBlocking)
         case .appleMusicDiscord:
             return FeatureSettingsDestination(.appleMusicDiscord)
+        case .metooRemote:
+            return FeatureSettingsDestination(.metooRemote)
 
         case .keepAwake:
             return FeatureSettingsDestination(.energy, sectionAnchor: .keepAwake)
@@ -261,6 +263,7 @@ enum FeatureVisibilitySupport {
         case .commandBar: return [.commandBar]
         case .oneThing: return [.oneThing]
         case .appleMusicDiscord: return [.appleMusicDiscord]
+        case .metooRemote: return [.metooRemote]
         case .general, .features, .shortcuts, .advanced, .about, .releaseNotes, .support:
             return []
         }

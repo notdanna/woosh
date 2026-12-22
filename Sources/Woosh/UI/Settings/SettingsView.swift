@@ -140,6 +140,7 @@ struct SettingsView: View {
         case .quickTools: QuickToolsSettings()
         case .oneThing: OneThingSettings()
         case .appleMusicDiscord: AppleMusicDiscordSettings()
+        case .metooRemote: MetooRemoteSettings()
         case .screenshot: ScreenCaptureSettings()
         case .windowLayout: WindowLayoutSettings()
         case .shelf: ShelfSettings()

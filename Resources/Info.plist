@@ -51,7 +51,13 @@
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Woosh uses Automation to move files in Finder, send items to the Trash and open Terminal commands when you ask for Homebrew actions.</string>
+	<string>Woosh uses Automation to move files in Finder, send items to the Trash, open Terminal commands for Homebrew, and control Apple Music via metoo Remote.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Woosh listens on your local network so the metoo iOS app can connect to Apple Music automatically.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_liquidremote._tcp</string>
+	</array>
 	<key>NSAudioCaptureUsageDescription</key>
 	<string>Woosh taps individual app audio only to adjust each app's volume in the mixer. Nothing is recorded or leaves your Mac.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>

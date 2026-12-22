@@ -623,6 +623,7 @@ extension AppFeature {
         case .micMute: return s.micMuteName
         case .musicBlock: return hub.titleMusicBlock
         case .appleMusicDiscord: return "Apple Music Discord"
+        case .metooRemote: return "metoo Remote"
         case .keepAwake: return s.keepAwakeTitle
         case .brightness: return FeatureStrings.brightness(L10n.shared.language).pageTitle
         case .extraBrightness: return s.extraBrightnessName
@@ -685,6 +686,7 @@ extension AppFeature {
         case .micMute: return hub.descMicMute
         case .musicBlock: return hub.descMusicBlock
         case .appleMusicDiscord: return "Share what you're listening to on Apple Music as your Discord activity"
+        case .metooRemote: return "Control Apple Music and stream audio live from your Mac to the metoo iOS app"
         case .keepAwake: return hub.descKeepAwake
         case .brightness: return FeatureStrings.brightness(L10n.shared.language).hubDescription
         case .extraBrightness: return hub.descExtraBrightness

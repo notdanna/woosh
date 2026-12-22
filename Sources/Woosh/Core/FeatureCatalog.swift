@@ -22,7 +22,8 @@ enum AppFeature: String, CaseIterable {
     case clipboardHistory, pastePlain, finderCutPaste, finderRename, shelf, urlCleaner,
          diskImageInstaller
     // Sound
-    case mixer, soundOutputSwitcher, micMute, musicBlock, appleMusicDiscord = "apple_music_discord"
+    case mixer, soundOutputSwitcher, micMute, musicBlock, appleMusicDiscord = "apple_music_discord",
+         metooRemote = "metoo_remote"
     // Energy and display
     case keepAwake, brightness, extraBrightness
     // Tools
@@ -94,7 +95,7 @@ extension AppFeature {
         case .clipboardHistory, .pastePlain, .finderCutPaste, .finderRename, .shelf, .urlCleaner,
              .diskImageInstaller:
             return .clipboardFiles
-        case .mixer, .soundOutputSwitcher, .micMute, .musicBlock, .appleMusicDiscord:
+        case .mixer, .soundOutputSwitcher, .micMute, .musicBlock, .appleMusicDiscord, .metooRemote:
             return .sound
         case .keepAwake, .brightness, .extraBrightness:
             return .energyDisplay
@@ -138,6 +139,7 @@ extension AppFeature {
         case .micMute: return "mic.slash"
         case .musicBlock: return "music.note"
         case .appleMusicDiscord: return "beats.headphones"
+        case .metooRemote: return "iphone.radiowaves.left.and.right"
         case .keepAwake: return "moon.zzz.fill"
         case .brightness: return "display.2"
         case .extraBrightness: return "sun.max.fill"
@@ -214,6 +216,7 @@ extension AppFeature {
         case .soundOutputSwitcher: return [DefaultsKey.soundOutputSwitcherEnabled]
         case .musicBlock: return [DefaultsKey.musicBlockEnabled]
         case .appleMusicDiscord: return [DefaultsKey.appleMusicDiscordEnabled]
+        case .metooRemote: return [DefaultsKey.metooRemoteEnabled]
         case .brightness: return [DefaultsKey.brightnessControlEnabled]
         case .extraBrightness: return [DefaultsKey.extraBrightnessEnabled]
         case .oneThing: return [DefaultsKey.oneThingEnabled]
@@ -265,7 +268,7 @@ extension AppFeature {
         case .mixer: return [.audioCapture]
         case .monitorCPU, .monitorMemory, .monitorDisk, .monitorPower: return [.notifications]
         case .clipboardHistory, .shelf, .urlCleaner,
-             .soundOutputSwitcher, .musicBlock, .appleMusicDiscord,
+             .soundOutputSwitcher, .musicBlock, .appleMusicDiscord, .metooRemote,
              .extraBrightness, .quickLauncher, .colorPicker, .micMute, .mediaTools,
              .scratchpad, .monitorGPU, .monitorNetwork, .fanControl, .killProcess:
             return []

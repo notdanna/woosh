@@ -181,6 +181,12 @@ enum SettingsDirectory {
                     icon: "beats.headphones",
                     keywords: ["discord", "apple music", "rich presence", "activity", "now playing", "music"]
                 ),
+                SettingsDirectoryItem(
+                    page: .metooRemote,
+                    title: "metoo Remote",
+                    icon: "iphone.radiowaves.left.and.right",
+                    keywords: ["metoo", "apple music", "remote", "iphone", "airplay", "stream", "music", "liquid"]
+                ),
             ]),
             (categories.app, [
                 SettingsDirectoryItem(page: .shortcuts, title: s.shortcutsPageTitle, icon: "command",

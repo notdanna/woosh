@@ -560,6 +560,7 @@ enum DefaultsKey {
     static let oneThingMaxChars = "one_thing_max_chars"
     static let appleMusicDiscordEnabled = "apple_music_discord_enabled"
     static let appleMusicDiscordClientID = "apple_music_discord_client_id"
+    static let metooRemoteEnabled = "metoo_remote_enabled"
 
     /// Features hub availability layer, one key per AppFeature raw value.
     /// Registered true: unavailable features vanish from every surface and
@@ -844,6 +845,7 @@ enum Defaults {
         DefaultsKey.oneThingMaxChars: 40,
         DefaultsKey.appleMusicDiscordEnabled: true,
         DefaultsKey.appleMusicDiscordClientID: "",
+        DefaultsKey.metooRemoteEnabled: true,
         DefaultsKey.panelUtilityCleaner: true,
         DefaultsKey.panelUtilityHomebrew: true,
         DefaultsKey.panelUtilityAppUpdates: true,
